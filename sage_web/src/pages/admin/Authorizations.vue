@@ -9,7 +9,7 @@ const STATUS_LABEL: Record<string, string> = { granted: 'Granted', missing: 'Mis
 
 type Row = { object: string; field: string; value: string; status: string; source?: string; note?: string }
 type WfBlock = { workflow: string; rows: Row[] }
-type SysBlock = { system_id: number; label: string; sid: string; workflows: WfBlock[] }
+type SysBlock = { system_id: number; label: string; sid: string; client?: string; rfc_user?: string; workflows: WfBlock[] }
 
 const loading = ref(true)
 const systems = ref<SysBlock[]>([])
@@ -26,7 +26,8 @@ onMounted(async () => {
       const rows: Row[] = (guide?.auth_coverage?.rows ?? []).filter((r: any) => r.object)
       if (!rows.length) return
       let sys = bySystem.get(b.system_id)
-      if (!sys) bySystem.set(b.system_id, sys = { system_id: b.system_id, label: b.label, sid: b.sid, workflows: [] })
+      if (!sys) bySystem.set(b.system_id, sys = { system_id: b.system_id, label: b.label, sid: b.sid, client: guide?.system?.client, rfc_user: guide?.system?.rfc_user, workflows: [] })
+      if (!sys.rfc_user) { sys.client = guide?.system?.client; sys.rfc_user = guide?.system?.rfc_user }
       sys.workflows.push({ workflow: wf.name, rows })
     })
     systems.value = [...bySystem.values()].sort((a, b) => a.label.localeCompare(b.label))
@@ -36,10 +37,39 @@ onMounted(async () => {
 const isPriority = (r: Row) => r.field === 'RFC_NAME' && r.value === 'SUSR_USER_AUTH_FOR_OBJ_GET'
 const sorted = (rows: Row[]) => [...rows].sort((a, b) => Number(isPriority(b)) - Number(isPriority(a)) || ORDER[a.status] - ORDER[b.status] || a.object.localeCompare(b.object) || a.field.localeCompare(b.field))
 const count = (rows: Row[], s: string) => rows.filter(r => r.status === s).length
+const needsAction = (rows: Row[]) => rows.some(r => r.status !== 'granted')
+
+/** One request for the security team: every value not yet granted, grouped by object. */
+function groupLines(rows: Row[]): string[] {
+  const byObj: Record<string, Record<string, string[]>> = {}
+  for (const r of rows) { const f = ((byObj[r.object] ??= {})[r.field] ??= []); if (!f.includes(r.value)) f.push(r.value) }
+  return Object.entries(byObj).flatMap(([o, fs]) => [o, ...Object.entries(fs).map(([f, v]) => `  ${f} = ${v.join(', ')}`)])
+}
+function requestFor(sys: SysBlock, items: { workflow: string; rows: Row[] }[]): string {
+  const add = items.flatMap(i => i.rows.filter(r => r.status === 'missing'))
+  const confirm = items.flatMap(i => i.rows.filter(r => r.status === 'unknown' || r.status === 'review'))
+  const out = [`Authorization request for RFC user ${sys.rfc_user ?? '?'}`, `System: ${sys.label} (${sys.sid})${sys.client ? `, client ${sys.client}` : ''}`,
+    `Needed by: ${items.map(i => i.workflow).join(', ')}.`, '']
+  if (add.length) out.push(`Please add these authorization values to a role of ${sys.rfc_user ?? 'the RFC user'}:`, ...groupLines(add), '')
+  if (confirm.length) out.push('Please confirm the user has these (they could not be verified, or the value is decided at run time):', ...groupLines(confirm), '')
+  return out.join('\n').trimEnd() + '\n'
+}
+async function copyRequest(sys: SysBlock, items: { workflow: string; rows: Row[] }[]) {
+  try { await navigator.clipboard.writeText(requestFor(sys, items)); toast('Request copied. Paste it into your ticket for the security team.') } catch (e) { toast(e) }
+}
+async function copyAll() {
+  try {
+    const out = systems.value.filter(s => s.workflows.some(w => needsAction(w.rows)))
+      .map(s => requestFor(s, s.workflows.filter(w => needsAction(w.rows)))).join('\n')
+    await navigator.clipboard.writeText(out); toast('Combined request for every system copied.')
+  } catch (e) { toast(e) }
+}
+const anyPending = computed(() => systems.value.some(s => s.workflows.some(w => needsAction(w.rows))))
 </script>
 <template>
   <section class="page">
-    <div class="head"><div><h1>Authorizations</h1><p>Every authorization value each workflow needs, per system, compared with that system's RFC user when its health check last ran.</p></div></div>
+    <div class="head"><div><h1>Authorizations</h1><p>Every authorization value each workflow needs, per system, compared with that system's RFC user when its health check last ran.</p></div>
+      <button v-if="anyPending" class="btn primary" @click="copyAll">Copy request for every system</button></div>
     <p v-if="loading" class="muted">Loading…</p>
     <p v-else-if="!systems.length" class="muted">No system has a workflow set up with authorization data yet. Run a health check on a workflow's setup page first.</p>
     <template v-for="sys in systems" :key="sys.system_id">
@@ -48,6 +78,7 @@ const count = (rows: Row[], s: string) => rows.filter(r => r.status === s).lengt
         <div class="in">
           <h3 class="mono" style="margin:0"><router-link :to="`/admin/workflows/${wf.workflow}/${sys.system_id}`">{{ wf.workflow }}</router-link></h3>
           <p class="authsum"><b>{{ count(wf.rows, 'missing') }}</b> missing · <b>{{ count(wf.rows, 'unknown') + count(wf.rows, 'review') }}</b> to review · <b>{{ count(wf.rows, 'granted') }}</b> granted</p>
+          <button v-if="needsAction(wf.rows)" class="btn" @click="copyRequest(sys, [wf])">Copy request for security</button>
         </div>
         <div class="tablewrap"><table><thead><tr><th>Object</th><th>Field</th><th>Value</th><th>Status</th></tr></thead><tbody>
           <tr v-for="(r, i) in sorted(wf.rows)" :key="i">
