@@ -69,16 +69,18 @@ const anyPending = computed(() => systems.value.some(s => s.workflows.some(w => 
 <template>
   <section class="page">
     <div class="head"><div><h1>Authorizations</h1><p>Every authorization value each workflow needs, per system, compared with that system's RFC user when its health check last ran.</p></div>
-      <button v-if="anyPending" class="btn primary" @click="copyAll">Copy request for every system</button></div>
+      <button v-if="anyPending" class="btn primary sm" @click="copyAll">Copy request for every system</button></div>
     <p v-if="loading" class="muted">Loading…</p>
     <p v-else-if="!systems.length" class="muted">No system has a workflow set up with authorization data yet. Run a health check on a workflow's setup page first.</p>
     <template v-for="sys in systems" :key="sys.system_id">
       <div class="head" style="margin-top:20px"><h2 style="margin:0">{{ sys.label }} <span class="muted mono" style="font-weight:400">({{ sys.sid }})</span></h2></div>
       <div v-for="wf in sys.workflows" :key="wf.workflow" class="panel" style="margin-bottom:12px">
-        <div class="in">
-          <h3 class="mono" style="margin:0"><router-link :to="`/admin/workflows/${wf.workflow}/${sys.system_id}`">{{ wf.workflow }}</router-link></h3>
-          <p class="authsum"><b>{{ count(wf.rows, 'missing') }}</b> missing · <b>{{ count(wf.rows, 'unknown') + count(wf.rows, 'review') }}</b> to review · <b>{{ count(wf.rows, 'granted') }}</b> granted</p>
-          <button v-if="needsAction(wf.rows)" class="btn" @click="copyRequest(sys, [wf])">Copy request for security</button>
+        <div class="in" style="padding:14px 16px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+          <div>
+            <h3 class="mono" style="margin:0"><router-link :to="`/admin/workflows/${wf.workflow}/${sys.system_id}`">{{ wf.workflow }}</router-link></h3>
+            <p class="authsum"><b>{{ count(wf.rows, 'missing') }}</b> missing · <b>{{ count(wf.rows, 'unknown') + count(wf.rows, 'review') }}</b> to review · <b>{{ count(wf.rows, 'granted') }}</b> granted</p>
+          </div>
+          <button v-if="needsAction(wf.rows)" class="btn sm" @click="copyRequest(sys, [wf])">Copy request for security</button>
         </div>
         <div class="tablewrap"><table><thead><tr><th>Object</th><th>Field</th><th>Value</th><th>Status</th></tr></thead><tbody>
           <tr v-for="(r, i) in sorted(wf.rows)" :key="i">
