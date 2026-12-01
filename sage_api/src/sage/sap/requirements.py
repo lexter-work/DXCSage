@@ -113,7 +113,8 @@ class FmAuthorized(Requirement):
 
     def auth_rows(self, names=None):
         n = names or {}
-        rows = [("S_RFC", "RFC_TYPE", "FUNC"), ("S_RFC", "RFC_NAME", n.get(self.key, self.key)), ("S_RFC", "ACTVT", "16")]
+        rows = [("S_RFC", "RFC_TYPE", "FUNC"), ("S_RFC", "RFC_NAME", n.get(self.key, self.key)), ("S_RFC", "ACTVT", "16"),
+                ("S_RFC", "RFC_NAME", "SUSR_USER_AUTH_FOR_OBJ_GET")]
         return rows + ([("S_RFC", "RFC_NAME", n.get(self.group, self.group))] if self.group else [])
 
 
