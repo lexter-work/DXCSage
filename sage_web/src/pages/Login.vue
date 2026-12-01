@@ -2,7 +2,7 @@
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { post } from '../api'
-import { loadMe } from '../session'
+import { loadMe, session } from '../session'
 import { toast } from '../toast'
 import logo from '../assets/dxc-logo.png'
 
@@ -11,7 +11,11 @@ const username = ref(''), password = ref(''), busy = ref(false)
 async function submit() {
   busy.value = true
   try { await post('api/auth/login', { username: username.value, password: password.value }); await loadMe(); router.push('/chat') }
-  catch (e: any) { toast(e.status === 429 ? 'Too many failed attempts. Try again in 15 minutes.' : 'Wrong username or password.') }
+  catch (e: any) {
+    await loadMe()
+    if (session.user) { router.push('/chat'); return }
+    toast(e.status === 429 ? 'Too many failed attempts. Try again in 15 minutes.' : e.status === 401 ? 'Wrong username or password.' : 'Could not sign in. Try again.')
+  }
   finally { busy.value = false }
 }
 </script>
