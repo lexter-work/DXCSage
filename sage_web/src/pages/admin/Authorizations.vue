@@ -33,7 +33,8 @@ onMounted(async () => {
   } catch (e) { toast(e) } finally { loading.value = false }
 })
 
-const sorted = (rows: Row[]) => [...rows].sort((a, b) => ORDER[a.status] - ORDER[b.status] || a.object.localeCompare(b.object) || a.field.localeCompare(b.field))
+const isPriority = (r: Row) => r.field === 'RFC_NAME' && r.value === 'SUSR_USER_AUTH_FOR_OBJ_GET'
+const sorted = (rows: Row[]) => [...rows].sort((a, b) => Number(isPriority(b)) - Number(isPriority(a)) || ORDER[a.status] - ORDER[b.status] || a.object.localeCompare(b.object) || a.field.localeCompare(b.field))
 const count = (rows: Row[], s: string) => rows.filter(r => r.status === s).length
 </script>
 <template>
@@ -51,7 +52,7 @@ const count = (rows: Row[], s: string) => rows.filter(r => r.status === s).lengt
         <div class="tablewrap"><table><thead><tr><th>Object</th><th>Field</th><th>Value</th><th>Status</th></tr></thead><tbody>
           <tr v-for="(r, i) in sorted(wf.rows)" :key="i">
             <td class="mono">{{ r.object }}</td><td class="mono">{{ r.field }}</td>
-            <td><span class="mono">{{ r.value }}</span><span v-if="r.source" class="help block">Needed by {{ r.source }}<template v-if="r.note"> · {{ r.note }}</template></span></td>
+            <td><span class="mono">{{ r.value }}</span><span v-if="isPriority(r)" class="help block"><b>Request this first</b> · needed to check every other authorization</span><span v-else-if="r.source" class="help block">Needed by {{ r.source }}<template v-if="r.note"> · {{ r.note }}</template></span></td>
             <td><StatusPill :status="r.status" :label="STATUS_LABEL[r.status]" /></td>
           </tr>
         </tbody></table></div>
