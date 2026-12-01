@@ -18,6 +18,7 @@ export const router = createRouter({
     { path: '/admin/schedules', component: () => import('./pages/admin/Schedules.vue'), meta: admin },
     { path: '/admin/email', component: () => import('./pages/admin/EmailGroups.vue'), meta: admin },
     { path: '/admin/abap', component: () => import('./pages/admin/AbapObjects.vue'), meta: admin },
+    { path: '/admin/authorizations', component: () => import('./pages/admin/Authorizations.vue'), meta: admin },
     { path: '/admin/health', component: () => import('./pages/admin/Health.vue'), meta: admin },
     { path: '/admin/runs', component: () => import('./pages/admin/Runs.vue'), meta: admin },
     { path: '/admin/audit', component: () => import('./pages/admin/Audit.vue'), meta: admin },
