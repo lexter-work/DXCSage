@@ -49,7 +49,10 @@ const bare = computed(() => !session.user)
     <div v-if="!bare" class="who"><span class="avatar" aria-hidden="true">{{ initials }}</span><span class="nm">{{ session.user?.username }}<small>{{ session.user?.role === 'admin' ? 'Admin' : 'User' }}</small></span></div>
   </header>
 
-  <router-view v-if="bare" />
+  <p v-if="!session.loaded" class="muted" role="status" style="padding:0 24px">
+    <span class="spinner" aria-hidden="true" />Checking your session…
+  </p>
+  <router-view v-else-if="bare" />
   <div v-else class="shell" :class="{ navc: layout.navCollapsed }">
     <nav id="sidenav" class="side" aria-label="Main">
       <div class="nlabel">Work</div>

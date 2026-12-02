@@ -46,4 +46,18 @@ describe('initial session check', () => {
     expect(session.loaded).toBe(true)
     expect(session.user).toBeNull()
   })
+
+  it('restores the session even when the API needs more than 30 seconds to start', async () => {
+    fetchMe.mockImplementation(async () => new Response(null, { status: 503 }))
+
+    const check = loadMe()
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(session.loaded).toBe(false)
+
+    fetchMe.mockResolvedValueOnce(Response.json(user))
+    await vi.runAllTimersAsync()
+    await check
+    expect(session.loaded).toBe(true)
+    expect(session.user).toEqual(user)
+  })
 })
