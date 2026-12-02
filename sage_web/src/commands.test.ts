@@ -32,4 +32,14 @@ describe('slash commands', () => {
     expect(commandSuggestions('/compact ', BUILTIN_COMMANDS)).toEqual([])
     expect(parseCommand('/clear')).toEqual({ workflow: 'clear', params: {} })
   })
+
+  it('parses schema-listed arrays of objects and keeps JSON-looking scalar values as text', () => {
+    const commands: Command[] = [{ ...registry[0], input_fields: [
+      ...registry[0].input_fields, { name: 'changes', label: 'Changes', required: true, list: true },
+    ] }]
+    expect(parseCommand(`/check changes='[{"role":"QA Tester"}]' note='[1]'`, commands).params)
+      .toEqual({ changes: [{ role: 'QA Tester' }], note: '[1]' })
+    expect(() => parseCommand(`/check changes='{"role":"QA"}'`, commands)).toThrow('JSON array for changes')
+    expect(() => parseCommand('/check changes=invalid', commands)).toThrow('JSON array for changes')
+  })
 })

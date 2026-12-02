@@ -118,17 +118,19 @@ async function changeModel() {
 }
 // Excel change requests: attach a file (or just describe the changes in the message), and download a template.
 const pending = ref<any[]>([]), fileInput = ref<HTMLInputElement | null>(null), uploading = ref(false)
+const attached = computed(() => pending.value.filter(f => f.chatId === current.value?.id))
 const templates = [['user_roles', 'User roles (assign or unassign)'], ['role_auth', 'Role authorizations'], ['tcode_removal', 'Remove transaction codes']]
 async function onFiles(e: Event) {
   const input = e.target as HTMLInputElement
   if (!current.value || !input.files?.length) return
+  const chatId = current.value.id
   uploading.value = true
   try {
     for (const f of Array.from(input.files)) {
-      const r = await fetch(`api/chats/${current.value.id}/uploads?filename=${encodeURIComponent(f.name)}`, { method: 'PUT', credentials: 'same-origin', body: f })
+      const r = await fetch(`api/chats/${chatId}/uploads?filename=${encodeURIComponent(f.name)}`, { method: 'PUT', credentials: 'same-origin', body: f })
       const j = await r.json().catch(() => ({}))
       if (!r.ok) { toast(j.detail ?? 'The upload failed.'); continue }
-      pending.value.push(j)
+      pending.value.push({ ...j, chatId })
     }
   } finally { uploading.value = false; input.value = '' }
 }
@@ -138,11 +140,18 @@ async function send() {
   const chatId = current.value.id
   const draft = text.value
   const isCommand = draft.trimStart().startsWith('/')
-  const files = [...pending.value]
+  const files = [...attached.value]
   sending.value = true
   try {
-    const { run_id } = isCommand
-      ? await post(`api/chats/${chatId}/commands`, parseCommand(draft))
+    const command = isCommand ? parseCommand(draft, commands.value) : null
+    if (command && files.length && !('file_id' in command.params) && !('changes' in command.params)
+        && commands.value.find(c => c.name === command.workflow)?.input_fields.some(f => f.name === 'file_id')) {
+      if (files.length !== 1) throw new Error('Attach one Excel file for this slash command.')
+      command.params.file_id = files[0].id
+    }
+    // Keep the attachment selected so the same file can be used to confirm a reviewed change.
+    const { run_id } = command
+      ? await post(`api/chats/${chatId}/commands`, command)
       : await post(`api/chats/${chatId}/runs`, { text: draft, files: files.map(f => f.id) })
     if (current.value?.id !== chatId) { await loadChats(); return }
     text.value = ''
@@ -323,8 +332,8 @@ onBeforeUnmount(() => { closeStream(); clearInterval(tick); window.removeEventLi
               <b class="mono">{{ suggestion.label }}</b><small>{{ suggestion.detail }}</small>
             </li>
           </ul>
-          <ul v-if="pending.length" class="attached" aria-label="Attached files">
-            <li v-for="f in pending" :key="f.id"><span><b>{{ f.filename }}</b> <span class="help">{{ summary(f) }}</span>
+          <ul v-if="attached.length" class="attached" aria-label="Attached files">
+            <li v-for="f in attached" :key="f.id"><span><b>{{ f.filename }}</b> <span class="help">{{ summary(f) }}</span>
               <span v-if="f.errors?.length" class="help bad block">{{ f.errors[0] }}</span></span>
               <button type="button" class="btn sm ghost" :aria-label="`Remove ${f.filename}`" @click="pending = pending.filter(x => x.id !== f.id)">Remove</button></li>
           </ul>

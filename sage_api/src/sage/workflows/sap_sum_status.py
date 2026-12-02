@@ -35,6 +35,7 @@ class SumOutput(BaseModel):
 
 class SapSumStatus(Workflow):
     name = "sap_sum_status"
+    slash_command = True
     description = ("Read the state of the SAP Software Update Manager (SUM) session on a registered system: RUNNING, WAITING_INPUT, ERROR, "
                    "POSSIBLE_HANG, PROCESS_DEAD, COMPLETED or OFFLINE, with the phase, progress, estimated end and what to do next. For an "
                    "ERROR it matches the end of SAPup.log with known error signatures and gives the cause and the fix. Needs SSH access on "

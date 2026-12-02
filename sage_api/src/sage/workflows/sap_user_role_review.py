@@ -31,6 +31,7 @@ async def policy_args(ctx, raw, extra: str | None) -> list[dict]:
 
 class SapUserRoleReview(Workflow):
     name = "sap_user_role_review"
+    slash_command = True
     description = ("Review a request to assign or unassign roles for SAP users before anyone changes anything: checks that the "
                    "users and roles exist, flags changes that do nothing, and compares each user's roles before and after with the "
                    "SoD matrix. 'ready' is false when there is an error or the change would add a CRITICAL conflict. Read-only. "

@@ -8,6 +8,7 @@ from sage.providers.base import Done, Provider, TextDelta, ToolUse
 from sage.tasks.base import Task
 from sage.util import parse_iso
 from sage.workflows.base import SystemInput, Workflow
+from sage.workflows.registry import discover
 from tests.conftest import login_admin
 
 
@@ -100,7 +101,8 @@ async def setup_world(client, app, fake_rfc, workflows=("quick_wf",)):
                                             "rfc_user": "U", "rfc_password": "pw-secret-1"})
     for w in workflows:
         await client.put(f"/api/workflows/{w}/systems/1", json={"settings": {}})
-        assert (await client.post(f"/api/workflows/{w}/systems/1/enable")).status_code == 200
+        enabled = await client.post(f"/api/workflows/{w}/systems/1/enable")
+        assert enabled.status_code == 200, enabled.text
     await app.state.services.settings.set("providers.anthropic_api_key", "k", "t")
     return (await client.post("/api/chats", json={"title": "t", "provider": "anthropic", "model": "claude-sonnet-5-5"})).json()["id"]
 
@@ -123,6 +125,38 @@ async def test_commands_list_only_enabled_opt_in_workflows(client, app):
                                 "input_fields": [{"name": "poll_limit", "required": False, "list": False, "label": "Poll Limit"}]}]
     await app.state.services.settings.set("workflows.disabled", ["slow_wf"], "admin")
     assert (await client.get("/api/commands")).json() == []
+
+
+def test_every_installed_workflow_opts_into_slash_commands():
+    assert {name for name, cls in discover().items() if not cls.slash_command} == set()
+
+
+async def test_slash_write_requires_matching_review_and_confirmation(client, app, script, fake_rfc):
+    from sage.workflows.sap_user_role_change import SapUserRoleChange
+    from sage.workflows.sap_user_role_review import SapUserRoleReview
+    from tests.test_user_role_change import world
+
+    svc = app.state.services
+    svc.workflows.update({cls.name: cls for cls in (SapUserRoleChange, SapUserRoleReview)})
+    roles = world(fake_rfc, {"ALICE": ["Z_POST"]})
+    fake_rfc.lengths["TFDIR"] = {"FUNCNAME": 30}
+    fake_rfc.tables["TFDIR"] = [{"FUNCNAME": name} for name in fake_rfc.functions]
+    chat_id = await setup_world(client, app, fake_rfc, workflows=(SapUserRoleChange.name, SapUserRoleReview.name))
+    url = f"/api/chats/{chat_id}/commands"
+    params = {"system_name": "TS3", "changes": [{"username": "ALICE", "role": "Z_PAY", "action": "assign"}]}
+    assert (await client.post(url, json={"workflow": SapUserRoleChange.name, "params": {**params, "confirmed": True}})).status_code == 409
+    preview = await client.post(url, json={"workflow": SapUserRoleReview.name, "params": params})
+    assert preview.status_code == 200
+    await svc.agent.drive(preview.json()["run_id"])
+    assert (await client.post(url, json={"workflow": SapUserRoleChange.name, "params": params})).status_code == 409
+    changed = {**params, "changes": [{**params["changes"][0], "role": "Z_DEV"}], "confirmed": True}
+    assert (await client.post(url, json={"workflow": SapUserRoleChange.name, "params": changed})).status_code == 409
+    assert fake_rfc.count("BAPI_USER_ACTGROUPS_ASSIGN") == 0
+    run = await client.post(url, json={"workflow": SapUserRoleChange.name, "params": {**params, "confirmed": "true"}})
+    assert run.status_code == 200, run.text
+    await svc.agent.drive(run.json()["run_id"])
+    assert {role["AGR_NAME"] for role in roles["ALICE"]} == {"Z_POST", "Z_PAY"}
+    assert script.calls == []
 
 
 @pytest.mark.parametrize("name", ["quick_wf", "unknown", "slow_wf"])

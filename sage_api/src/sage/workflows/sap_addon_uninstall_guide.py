@@ -61,6 +61,7 @@ def _any(field, values):
 
 class SapAddonUninstallGuide(Workflow):
     name = "sap_addon_uninstall_guide"
+    slash_command = True
     description = ("For up to 10 software components (add-ons) of a registered SAP system, report whether SAINT allows the "
                    "uninstall (PAT08), the deinstallation plugin class, how many repository objects and custom objects the "
                    "component's packages hold, which installed components require it, and a risk level, and write a Basis work order "

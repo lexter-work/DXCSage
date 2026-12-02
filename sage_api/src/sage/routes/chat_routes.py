@@ -3,7 +3,7 @@ import json
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from sage.deps import current_user
 from sage.reports import build as build_report
@@ -11,6 +11,7 @@ from sage.runtime.agent import BUILTIN_COMMANDS
 from sage.sap.excel_requests import KINDS, build_template
 from sage.uploads import UploadError
 from sage.util import iso
+from sage.workflow_setup import AccessError
 
 router = APIRouter(prefix="/api")
 
@@ -161,6 +162,10 @@ async def start_command(chat_id: int, body: Command, request: Request, user: dic
             run_id = await svc.agent.create_command_run(chat_id, user, body.workflow, body.params)
     except LookupError as e:
         raise HTTPException(404, "Unknown or unavailable slash command." if str(e) == "command" else "chat_not_found")
+    except AccessError as e:
+        raise HTTPException(403, str(e))
+    except ValidationError as e:
+        raise HTTPException(422, "Invalid workflow inputs: " + "; ".join(f"{'.'.join(map(str, error['loc']))}: {error['msg']}" for error in e.errors()))
     except RuntimeError as e:
         raise HTTPException(409, str(e))
     if not svc.manual_drive:

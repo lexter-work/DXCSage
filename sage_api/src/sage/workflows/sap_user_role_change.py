@@ -22,6 +22,8 @@ class ChangeOutput(BaseModel):
 
 class SapUserRoleChange(Workflow):
     name = "sap_user_role_change"
+    slash_command = True
+    slash_review = "sap_user_role_review"
     description = ("CHANGES SAP: assigns or unassigns roles for users (BAPI_USER_ACTGROUPS_ASSIGN), then reads each user back to verify. "
                    "Always ask the requester to confirm the exact list of changes before you call it. It first runs the review and "
                    "refuses if there is an error or the change would add a CRITICAL segregation-of-duties conflict. "

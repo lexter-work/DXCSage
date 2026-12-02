@@ -43,6 +43,7 @@ def _in_list(field, numbers):
 
 class SapReadinessCheck(Workflow):
     name = "sap_readiness_check"
+    slash_command = True
     description = ("Run SAP Readiness Check data collection on a registered SAP system: verify prerequisite SAP Notes "
                    "(downloading missing ones), schedule RC_COLLECT_ANALYSIS_DATA, wait until the job finishes (can take hours), "
                    "and download the ZIP archive. Upload to SAP Readiness Check stays manual.")

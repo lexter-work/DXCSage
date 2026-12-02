@@ -21,6 +21,8 @@ class ChangeOutput(BaseModel):
 
 class SapRoleAuthChange(Workflow):
     name = "sap_role_auth_change"
+    slash_command = True
+    slash_review = "sap_role_auth_review"
     description = ("CHANGES SAP: adds, removes or modifies authorization values and organization-level values ($BUKRS and the like) on roles and removes transaction codes from roles "
                    "(custom function modules that drive PFCG), then regenerates the derived roles of every changed parent role. "
                    "Always ask the requester to confirm the exact list of changes before you call it. It first runs the review and "

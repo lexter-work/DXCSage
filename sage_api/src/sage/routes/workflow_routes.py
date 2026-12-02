@@ -61,8 +61,10 @@ async def list_commands(request: Request, user: dict = Depends(current_user)):
     svc = _svc(request)
     disabled = await svc.settings.get("workflows.disabled")
     return [{"name": name, "description": cls.description, "needs_system": "system_name" in cls.Input.model_fields,
-             "input_fields": _fields(cls)}
-            for name, cls in svc.workflows.items() if cls.slash_command and name not in disabled]
+             "input_fields": _fields(cls) + ([{"name": "confirmed", "required": True, "list": False,
+                                               "label": f"Type true after reviewing /{cls.slash_review}"}] if cls.slash_review else [])}
+            for name, cls in svc.workflows.items()
+            if cls.slash_command and name not in disabled and (not cls.slash_admin_only or user["role"] == "admin")]
 
 
 @router.put("/workflows/{name}/state")

@@ -38,6 +38,7 @@ async def policy_args(ctx, raw, policy, extra: str | None) -> list[dict]:
 
 class SapRoleAuthReview(Workflow):
     name = "sap_role_auth_review"
+    slash_command = True
     description = ("Review a request to change role authorizations (add, remove or modify an authorization value or an organization-level value such as $BUKRS, or remove a transaction "
                    "code from a role) before anyone changes anything: checks that the roles, objects and values exist, flags derived and "
                    "composite roles, applies the policy (restricted objects, wildcard, activity levels, SAP_* roles, request size) and "

@@ -26,6 +26,7 @@ class ObsoleteOutput(BaseModel):
 
 class SapObsoleteTcodes(Workflow):
     name = "sap_obsolete_tcodes"
+    slash_command = True
     description = ("Find obsolete transaction codes in the role menus of a registered SAP system (SU25 step 2D, report "
                    "PROFGEN_CORR_REPORT_2, all roles). Runs as a background job that can take a long time. Returns the role and "
                    "transaction pairs SAP would delete, the first 100 inline and all of them in a CSV file. Read-only: it changes no role.")

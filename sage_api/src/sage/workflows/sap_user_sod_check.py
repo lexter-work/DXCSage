@@ -27,6 +27,7 @@ class SodOutput(BaseModel):
 
 class SapUserSodCheck(Workflow):
     name = "sap_user_sod_check"
+    slash_command = True
     description = ("Check whether one SAP user already has a toxic combination of access: reads the user's currently valid roles "
                    "(composite roles expanded) and their authorizations, and compares them with the SoD rule matrix. A conflict can "
                    "come from different roles. Read-only. Roles with a wildcard in S_TCODE are matched by exact value only.")

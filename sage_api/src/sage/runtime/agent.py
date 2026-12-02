@@ -76,17 +76,33 @@ class AgentService:
         cls = self._workflows.get(workflow_name)
         if cls is None or not cls.slash_command or workflow_name in await self._settings.get("workflows.disabled"):
             raise LookupError("command")
-        return await self._create_direct_run(chat_id, user, workflow_name, params, source="command")
+        if cls.slash_admin_only and user.get("role") != "admin":
+            raise AccessError("Only admins can record policy reviews by slash command.")
+        params = dict(params)
+        if cls.slash_review:
+            confirmation = params.pop("confirmed", None)
+            if confirmation is not True and confirmation != "true":
+                raise RuntimeError("Review the exact changes, then add confirmed=true to submit them.")
+            params = cls.Input.model_validate(params).model_dump(mode="json")
+        return await self._create_direct_run(chat_id, user, workflow_name, params, source="command", review=cls.slash_review)
 
     async def create_builtin_run(self, chat_id, user, name: str) -> int:
         if name not in BUILTIN_COMMANDS:
             raise LookupError("command")
         return await self._create_direct_run(chat_id, user, name, {}, source="builtin")
 
-    async def _create_direct_run(self, chat_id, user, name, params, *, source):
+    async def _create_direct_run(self, chat_id, user, name, params, *, source, review=None):
         now = iso(self._clock())
         async with self._db.tx() as t:
             chat = await self._chat_for_run(t, chat_id, user)
+            if review:
+                prior = await t.fetchone(
+                    "SELECT c.input,c.output FROM tool_calls c JOIN runs r ON r.id=c.run_id "
+                    "WHERE r.chat_id=? AND r.status='done' AND c.workflow=? AND c.status='ok' "
+                    "ORDER BY c.id DESC LIMIT 1", (chat_id, review))
+                if (not prior or not json.loads(prior["output"] or "{}").get("ready")
+                        or self._workflows[review].Input.model_validate_json(prior["input"]).model_dump(mode="json") != params):
+                    raise RuntimeError(f"Run /{review} in this chat with the same inputs and review its findings first.")
             run_id = await t.execute(
                 "INSERT INTO runs(chat_id,user_id,provider,model,status,started_at) VALUES(?,?,?,?,'running',?)",
                 (chat_id, user["id"], source, chat["model"] if name == "compact" and source == "builtin" else "-", now))
@@ -97,6 +113,8 @@ class AgentService:
             await t.execute("INSERT INTO messages(chat_id,run_id,role,content,created_at) VALUES(?,?,'user',?,?)",
                             (chat_id, run_id, json.dumps([use]), now))
         detail = {"chat_id": chat_id, "provider": source, "workflow" if source == "command" else "command": name}
+        if review:
+            detail["confirmed"] = True
         await self._audit.write("run.start", user["username"], run_id, detail)
         return run_id
 
