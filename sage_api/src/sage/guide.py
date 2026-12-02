@@ -1,7 +1,11 @@
 """Setup guide for a workflow on a system. Generated from the declared requirements, never stored."""
+import re
 from pathlib import Path
 
+from sage.abap_docs import source_parts
+
 _RFC_DIR = Path(__file__).parent / "static" / "rfc"
+_ABAP_BLOCK = re.compile(r"^```abap\n.*?^```(?:\n|$)", re.MULTILINE | re.DOTALL)
 
 _DEFAULT_GUIDE = {
     "reachable": "Make the application server reachable from the Sage host (network route, firewall, SAP router, sysnr).",
@@ -17,8 +21,9 @@ _DEFAULT_GUIDE = {
 }
 
 
-def load_source(name: str) -> str:
-    return (_RFC_DIR / name).read_text(encoding="utf-8", errors="replace")
+def load_source_notes(name: str) -> str:
+    reference = (_RFC_DIR / name).read_text(encoding="utf-8", errors="replace")
+    return _ABAP_BLOCK.sub("See ABAP source for this section.\n", reference).strip()
 
 
 def build_guide(wf_cls, system: dict, rows: list[dict] | None, names: dict[str, str] | None = None, auth: dict | None = None) -> dict:
@@ -39,7 +44,8 @@ def build_guide(wf_cls, system: dict, rows: list[dict] | None, names: dict[str, 
             "title": sub(r.title()) + (f" (ID {r.key})" if r.key in names else ""),
             "text": sub((r.guide or _DEFAULT_GUIDE.get(r.kind, "")).replace("{sid}", system["sid"]).replace(
                 "{client}", system["client"]).replace("{user}", system["rfc_user"])),
-            "source": r.source, "source_text": sub(load_source(r.source)) if r.source else None,
+            "source": r.source, "source_text": sub(load_source_notes(r.source)) if r.source else None,
+            "source_parts": source_parts(r.source.removesuffix(".txt"), sub) if r.source else [],
             "status": res["status"] if res else None, "message": res["message"] if res else "",
         })
         for row in r.auth_rows(names):
@@ -62,7 +68,9 @@ def guide_markdown(g: dict) -> str:
         if st["message"]:
             out.append(f"   Last check: {st['message']}")
         if st["source_text"]:
-            out += ["", "```abap", st["source_text"], "```"]
+            out += ["", "```text", st["source_text"], "```"]
+        for part in st["source_parts"]:
+            out += ["", f"**{part['label']}** · {part['where']}", "", "```abap", part["code"], "```"]
     out += ["", "## Authorizations for the RFC user's role", "", "| Object | Field | Value |", "|---|---|---|"]
     out += [f"| {o} | {f} | {v} |" for o, f, v in g["auth_table"]]
     return "\n".join(out) + "\n"

@@ -153,6 +153,17 @@ async def test_guide_lists_steps_with_status_and_combined_auth_table(client, fak
     g = (await client.get("/api/workflows/wf_a/systems/1/guide")).json()
     step = next(s for s in g["steps"] if s["kind"] == "fm_exists")
     assert step["status"] == "pass" and "SE37" in step["text"] and "ZFM_CHECK_JOB_STATUS" in step["source_text"]
+    scanner = next(s for s in g["steps"] if s["key"] == "ZFM_AUTH_REQ_LIST" and s["source"])
+    catalog = (await client.get("/api/abap-objects/ZFM_AUTH_REQ_LIST?system_id=1")).json()
+    assert scanner["source_parts"] == catalog["parts"]
+    assert [part["filename"] for part in scanner["source_parts"]] == [
+        "ZFM_AUTH_REQ_LIST.class.abap", "ZFM_AUTH_REQ_LIST.body.abap",
+    ]
+    assert "JSON RETURNED IN EV_JSON" in scanner["source_text"]
+    assert "STEP 4. Things to check" in scanner["source_text"]
+    assert "CLASS lcl_auth_req_list DEFINITION" not in scanner["source_text"]
+    assert "ev_json   = result-json." not in scanner["source_text"]
     assert ["S_RFC", "RFC_NAME", "ZFM_T"] in g["auth_table"] and g["system"]["rfc_user"] == "RFCU"
     md = (await client.get("/api/workflows/wf_a/systems/1/guide?format=markdown")).text
     assert "S_RFC" in md and "TS3" in md
+    assert "JSON RETURNED IN EV_JSON" in md and "\n```text\n" in md and "\n```abap\n" in md

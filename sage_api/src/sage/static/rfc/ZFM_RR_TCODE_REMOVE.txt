@@ -47,12 +47,12 @@
 * >>> BEGIN STEP 4 of 4: Function module ZFM_RR_TCODE_REMOVE
 *     1. SE37 -> create ZFM_RR_TCODE_REMOVE in function group ZFG_MCPARCHPH
 *     2. Attributes tab: Remote-Enabled Module
-*     3. Import/Export tabs: enter the parameters from the *"Local Interface
-*        block below, all with Pass Value ticked (required for RFC)
-*     4. Source code tab: paste FUNCTION ... ENDFUNCTION., then activate
-*        (SE37 regenerates the *"Local Interface comment block itself)
-*     Copy from the line below this box down to the <<< END marker.
+*     3. Import/Export tabs: use the Interface table in ABAP Objects.
+*        Tick Pass Value on every parameter.
+*     4. Source Code tab: paste Function module body from the ABAP source
+*        drawer below the FUNCTION line in SE37, then activate.
 *======================================================================*
+```abap
 FUNCTION zfm_rr_tcode_remove.
 *"----------------------------------------------------------------------
 *"*"Local Interface:
@@ -87,6 +87,7 @@ FUNCTION zfm_rr_tcode_remove.
   ev_removed_count  = result-removed_values.
   et_return         = result-messages.
 ENDFUNCTION.
+```
 *======================================================================*
 * <<< END STEP 4 of 4: Function module ZFM_RR_TCODE_REMOVE   (last line above: ENDFUNCTION.)
 *======================================================================*

@@ -42,6 +42,7 @@ SETUP (SE80/SE37, local object $TMP)
 
 STEP 1 - local class
 --------------------
+```abap
 CLASS lcl_rc_notes_download DEFINITION
   FINAL
   CREATE PRIVATE.
@@ -148,6 +149,7 @@ CLASS lcl_rc_notes_download IMPLEMENTATION.
   ENDMETHOD.
 
 ENDCLASS.
+```
 
 STEP 2 - function module
 ------------------------
@@ -162,6 +164,7 @@ Interface (define in the FM editor, all pass by value):
 
 Body:
 
+```abap
   DATA(result) = lcl_rc_notes_download=>new( )->schedule_download(
     notes       = it_notes
     description = iv_description ).
@@ -170,6 +173,7 @@ Body:
   ev_run_id      = result-run_id.
   ev_job_count   = result-job_count.
   et_return      = result-return.
+```
 
 PYTHON SIDE
 -----------

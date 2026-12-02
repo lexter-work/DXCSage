@@ -148,6 +148,7 @@ STEP 3 — Source code
 Paste into the Source Code tab, below the FUNCTION/ENDFUNCTION frame
 SE37 already generated for you.
 
+```abap
 --------------------------------------------------------------------
   DATA: lv_jobname  TYPE btcjob,
         lv_jobcount TYPE btcjobcnt.
@@ -232,6 +233,7 @@ SE37 already generated for you.
 
 ENDFUNCTION.
 --------------------------------------------------------------------
+```
 
 Activate the function module.
 

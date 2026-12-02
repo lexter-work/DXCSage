@@ -152,6 +152,7 @@ Paste into the Source Code tab, below the FUNCTION/ENDFUNCTION frame
 SE37 already generated for you. Verified on TS3 (see STEP 4); re-test
 on each new target system.
 
+```abap
 --------------------------------------------------------------------
   DATA: lv_listident  TYPE tbtcp-listident,
         lv_rqident    TYPE tsp01-rqident.
@@ -224,6 +225,7 @@ on each new target system.
 
 ENDFUNCTION.
 --------------------------------------------------------------------
+```
 
 Activate the function module.
 

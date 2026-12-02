@@ -3,6 +3,7 @@
 Written with the fixed object IDs. `object_doc` shows one system's names instead (see systems.abap_names).
 The ABAP code is in static/abap/<ID>.<part>.abap, cut from the original specs in static/rfc/.
 """
+from collections.abc import Callable
 from pathlib import Path
 
 _DIR = Path(__file__).parent / "static" / "abap"
@@ -389,6 +390,14 @@ def _load(file: str) -> str:
     return (_DIR / file).read_text(encoding="utf-8")
 
 
+def source_parts(oid: str, substitute: Callable[[str], str]) -> list[dict[str, str]]:
+    return [
+        {"label": part["label"], "where": substitute(part["where"]),
+         "filename": substitute(part["file"]), "code": substitute(_load(part["file"]))}
+        for part in CATALOG.get(oid, {}).get("parts", [])
+    ]
+
+
 def _used_by(workflows, oid) -> list[str]:
     return sorted(n for n, wf in workflows.items() if any(o == oid for o, _ in wf.abap_objects()))
 
@@ -423,6 +432,6 @@ def object_doc(oid: str, workflows, names: dict[str, str] | None = None) -> dict
         return v
 
     out = walk({k: v for k, v in doc.items() if k != "parts"})
-    out["parts"] = [{"label": p["label"], "where": sub(p["where"]), "code": sub(_load(p["file"]))} for p in doc["parts"]]
+    out["parts"] = source_parts(oid, sub)
     out.update(object_id=oid, name=names.get(oid, oid), used_by=_used_by(workflows, oid))
     return out

@@ -146,6 +146,7 @@ STEP 3 — Source code
 Paste into the Source Code tab, below the FUNCTION/ENDFUNCTION frame
 SE37 already generated for you.
 
+```abap
 --------------------------------------------------------------------
 DATA: ls_srtm_datax TYPE srtm_datax,
       lv_filename   TYPE string.
@@ -181,6 +182,7 @@ DATA: ls_srtm_datax TYPE srtm_datax,
 
 ENDFUNCTION.
 --------------------------------------------------------------------
+```
 
 Activate the function module and test it in SE37. The function should
 return ARCHIVE_NOT_FOUND when no completed buffered result exists, or the

@@ -82,6 +82,7 @@ STEP 3. Create function module ZFM_AUTH_REQ_LIST in ZFG_MCPARCHPH, processing ty
 
   Body:
 
+```abap
   DATA(result) = NEW lcl_auth_req_list( )->analyze(
     funcname      = iv_funcname
     mode          = iv_mode
@@ -91,6 +92,7 @@ STEP 3. Create function module ZFM_AUTH_REQ_LIST in ZFG_MCPARCHPH, processing ty
 
   ev_json   = result-json.
   et_return = result-return.
+```
 
 STEP 4. Things to check on first activation (not confirmed on a system):
   a. READ REPORT needs a character-like program name and a flat character table (not
@@ -136,6 +138,7 @@ AUTHORIZATIONS THIS FM NEEDS ITSELF
 
 LOCAL CLASS LCL_AUTH_REQ_LIST (include LZFG_MCPARCHPHSYC)
 -------------------------------------------------------
+```abap
 CLASS lcl_auth_req_list DEFINITION
   FINAL.
 
@@ -701,6 +704,7 @@ CLASS lcl_auth_req_list IMPLEMENTATION.
   ENDMETHOD.
 
 ENDCLASS.
+```
 
 
 PYTHON SIDE

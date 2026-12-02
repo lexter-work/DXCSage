@@ -4,6 +4,7 @@ Create the structure ZROLE_ORG_VALUE (VARBL CHAR 10, LOW CHAR 40, HIGH CHAR 40),
 (remote-enabled, every parameter pass by value) with the interface of the ABAP objects page, and paste the code below the FUNCTION line.
 
 ---- function module body ----
+```abap
 * DRAFT. Not run on any system. Modelled on ZFM_RR_ROLE_AUTH_CHANGE.
 * Every PRGN_1252_* name and interface below is a best guess: open each one in SE37
 * (and the function group of the PRGN_* modules) and CONFIRM the names, the
@@ -165,3 +166,4 @@ Create the structure ZROLE_ORG_VALUE (VARBL CHAR 10, LOW CHAR 40, HIGH CHAR 40),
 * --- 7. unlock ---
   CALL FUNCTION 'PRGN_ACTIVITY_GROUP_DEQUEUE'
     EXPORTING activity_group = lv_agr_name.
+```

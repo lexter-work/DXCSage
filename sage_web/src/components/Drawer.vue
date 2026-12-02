@@ -2,7 +2,7 @@
 import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import Icon from './Icon.vue'
 
-const props = defineProps<{ open: boolean; title: string; mono?: boolean; viewOnly?: boolean }>()
+const props = defineProps<{ open: boolean; title: string; mono?: boolean; viewOnly?: boolean; fillBody?: boolean }>()
 const emit = defineEmits<{ close: [] }>()
 const panel = ref<HTMLElement | null>(null)
 const fullscreen = ref(props.viewOnly ?? false)
@@ -27,7 +27,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 <template>
   <Teleport to="body">
     <div v-if="open" class="scrim on" @click.self="emit('close')">
-      <div ref="panel" class="drawer" :class="{ fullscreen }" role="dialog" aria-modal="true" :aria-label="title">
+      <div ref="panel" class="drawer" :class="{ fullscreen, 'fill-body': fillBody }" role="dialog" aria-modal="true" :aria-label="title">
         <header>
           <h2 :class="{ mono }">{{ title }}</h2>
           <slot name="status" />
@@ -42,3 +42,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
     </div>
   </Teleport>
 </template>
+
+<style scoped>
+.fill-body > header { flex-shrink:0 }
+.fill-body > .body { display:flex; flex:1; flex-direction:column; min-height:0 }
+</style>

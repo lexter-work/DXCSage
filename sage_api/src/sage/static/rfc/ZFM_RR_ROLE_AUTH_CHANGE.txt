@@ -164,6 +164,7 @@ comment block itself).
 ABAP has no "finally". Every failure path below calls DEQUEUE before
 RAISE; keep that pattern if you add a path.
 
+```abap
 --------------------------------------------------------------------
   DATA: lv_agr_name TYPE agr_name,
         lv_request  TYPE trkorr,
@@ -455,6 +456,7 @@ RAISE; keep that pattern if you add a path.
 
 ENDFUNCTION.
 --------------------------------------------------------------------
+```
 
 Activate the function module.
 
