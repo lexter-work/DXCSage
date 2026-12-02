@@ -49,14 +49,15 @@ onMounted(load)
 </script>
 <template>
   <section class="page">
-    <div class="page-actions">
-      <button class="btn primary" @click="create">New group</button>
+    <div class="page-toolbar">
+      <div class="toolbar-end">
+        <button class="btn primary" @click="create">New group</button>
+      </div>
     </div>
 
-    <div v-if="!ready" class="callout" role="status"><span>Sending is not set up. An admin sets the mail server, the from address and <span class="mono">email.enabled</span> in the <router-link to="/admin/settings">settings</router-link>. Nothing is sent until then.</span></div>
+    <div v-if="!ready" class="callout admin-notice" role="status"><span>Sending is not set up. An admin sets the mail server, the from address and <span class="mono">email.enabled</span> in the <router-link to="/admin/settings">settings</router-link>. Nothing is sent until then.</span></div>
 
-    <DataTable clickable :rows="groups" :columns="[{key:'name',label:'Group'},{key:'description',label:'Description'},{key:'members',label:'Members',num:true},{key:'workflows',label:'Workflows',num:true}]" @select="open" />
-    <p v-if="!groups.length" class="muted">No group yet.</p>
+    <DataTable clickable :rows="groups" empty-text="No email groups yet." :columns="[{key:'name',label:'Group'},{key:'description',label:'Description'},{key:'members',label:'Members',num:true},{key:'workflows',label:'Workflows',num:true}]" @select="open" />
 
     <div class="panel" style="margin-top:20px"><div class="in">
       <h3 style="margin:0 0 6px">Send a test email</h3>

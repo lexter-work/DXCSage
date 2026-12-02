@@ -2,6 +2,7 @@
 import { onMounted, ref } from 'vue'
 import { del, get, post, put } from '../../api'
 import DataTable from '../../components/DataTable.vue'
+import HelpPopover from '../../components/HelpPopover.vue'
 import Drawer from '../../components/Drawer.vue'
 import StatusPill from '../../components/StatusPill.vue'
 import { toast } from '../../toast'
@@ -48,15 +49,18 @@ onMounted(load)
 </script>
 <template>
   <section class="page">
-    <div class="page-actions">
-      <button class="btn primary" @click="create">New policy</button>
+    <div class="page-toolbar">
+      <div class="toolbar-end">
+        <HelpPopover title="Policy reviews" toolbar>
+          When a request is reviewed, the AI reads each required policy, compares it with the exact changes, and records its findings. A finding blocks the change. A verdict counts only for that exact request and that exact text, so editing the policy asks for a new review. It is an AI judgment, not an access control: the structured checks and the review gate stay in force.
+        </HelpPopover>
+        <button class="btn primary" @click="create">New policy</button>
+      </div>
     </div>
-    <div class="callout info"><span>How it works: when a request is reviewed, the AI reads each required policy, compares it with the exact changes, and records its findings. A finding blocks the change. A verdict counts only for that exact request and that exact text, so editing the policy asks for a new review. It is an AI judgment, not an access control: the structured checks and the review gate stay in force.</span></div>
 
-    <DataTable clickable :rows="policies" :columns="[{key:'name',label:'Policy'},{key:'required',label:'Applies to'},{key:'reviews',label:'Reviews recorded',num:true},{key:'updated_at',label:'Updated',mono:true}]" @select="open">
+    <DataTable clickable :rows="policies" empty-text="No policies yet. The structured rules still check role and user-role changes." :columns="[{key:'name',label:'Policy'},{key:'required',label:'Applies to'},{key:'reviews',label:'Reviews recorded',num:true},{key:'updated_at',label:'Updated',mono:true}]" @select="open">
       <template #required="{ row }"><StatusPill :status="row.required ? 'ok' : 'off'" :label="row.required ? 'Every request' : 'On request only'" /></template>
     </DataTable>
-    <p v-if="!policies.length" class="muted">No policy yet. Role and user-role changes are then checked by the structured rules only.</p>
 
     <Drawer :open="!!sel" :title="sel?.id ? sel.name : 'New policy'" @close="sel = null">
       <template v-if="sel">

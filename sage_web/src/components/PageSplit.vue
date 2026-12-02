@@ -53,7 +53,7 @@ function resizeByKey(event: KeyboardEvent) {
 
 <template>
   <div class="page-split">
-    <div class="toolbar">
+    <div class="page-toolbar">
       <div class="search">
         <button type="button" class="btn sidebar-toggle" :disabled="!available" :aria-controls="sidebarId"
                 :aria-expanded="shown" @click="expanded = !expanded">
@@ -62,7 +62,7 @@ function resizeByKey(event: KeyboardEvent) {
         </button>
         <slot name="search" />
       </div>
-      <div v-if="$slots.filters" class="filters"><slot name="filters" /></div>
+      <div v-if="$slots.filters" class="toolbar-controls"><slot name="filters" /></div>
       <div v-if="$slots.actions || $slots.summary" class="toolbar-end">
         <slot name="summary" />
         <slot name="actions" />
@@ -85,13 +85,9 @@ function resizeByKey(event: KeyboardEvent) {
 
 <style scoped>
 .page-split { container-type:inline-size; min-width:0 }
-.toolbar,.search,.filters,.toolbar-end { display:flex; align-items:center; gap:8px }
-.toolbar,.filters,.toolbar-end { flex-wrap:wrap }
-.toolbar { margin-bottom:16px }
-.search { flex:1 1 285px; max-width:460px; min-width:0 }
+.search { display:flex; align-items:center; gap:8px; flex:1 1 285px; max-width:400px; min-width:0 }
 .search :slotted(input) { flex:1; width:100% }
-.sidebar-toggle { flex:none }
-.toolbar-end { margin-inline-start:auto; min-width:0 }
+.sidebar-toggle { flex:0 0 160px; justify-content:center }
 .frame { position:relative; display:grid; grid-template-columns:minmax(0,1fr); align-items:start }
 .frame.split { grid-template-columns:min(var(--sidebar-width), calc(100% - var(--detail-min))) minmax(0,1fr) }
 .sidebar { min-width:0; min-height:100%; border-inline-end:1px solid var(--line); border-radius:6px 0 0 6px; background:var(--sunken) }
@@ -113,7 +109,6 @@ function resizeByKey(event: KeyboardEvent) {
 }
 @container (max-width:480px) {
   .search { flex-basis:100%; max-width:none }
-  .sidebar-toggle { padding-inline:8px }
-  .filters { max-width:100% }
+  .sidebar-toggle { flex-basis:auto; padding-inline:8px }
 }
 </style>

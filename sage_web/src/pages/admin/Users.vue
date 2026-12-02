@@ -23,8 +23,11 @@ onMounted(load)
 </script>
 <template>
   <section class="page">
-    <div class="page-actions">
-      <button class="btn primary" @click="creating = true">New user</button></div>
+    <div class="page-toolbar">
+      <div class="toolbar-end">
+        <button class="btn primary" @click="creating = true">New user</button>
+      </div>
+    </div>
     <DataTable clickable :rows="users" :columns="[{key:'username',label:'Username'},{key:'role',label:'Role'},{key:'disabled',label:'Status'},{key:'created_at',label:'Created',mono:true}]" @select="sel = $event">
       <template #role="{ row }"><span class="role" :class="row.role">{{ row.role }}</span></template>
       <template #disabled="{ row }"><StatusPill :status="row.disabled ? 'disabled' : 'active'" /></template>

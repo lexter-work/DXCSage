@@ -1,13 +1,13 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, ref } from 'vue'
+import { nextTick, onBeforeUnmount, ref, useId } from 'vue'
 import type { SettingHelp } from '../settingsHelp'
 import HelpBody from './HelpBody.vue'
 import Icon from './Icon.vue'
 
-const props = defineProps<{ title: string; help: SettingHelp }>()
+defineProps<{ title: string; help?: SettingHelp; toolbar?: boolean }>()
 const open = ref(false), btn = ref<HTMLElement | null>(null), pop = ref<HTMLElement | null>(null)
 const pos = ref({ top: 0, left: 0, width: 340 })
-const id = `help-${props.title.replace(/[^a-z0-9]/gi, '-')}`
+const id = useId()
 
 function place() {
   const b = btn.value!.getBoundingClientRect()
@@ -41,13 +41,17 @@ function toggle() { open.value ? close(false) : show() }
 onBeforeUnmount(() => close(false))
 </script>
 <template>
-  <button ref="btn" type="button" class="help-btn" :aria-expanded="open" :aria-controls="id" :aria-label="`About ${title}`"
+  <button ref="btn" type="button" :class="toolbar ? 'btn toolbar-help' : 'help-btn'" :aria-expanded="open" :aria-controls="open ? id : undefined" :aria-label="`About ${title}`"
           @click.stop="toggle" @keydown.enter.stop @keydown.space.stop><Icon name="help" /></button>
   <Teleport to="body">
     <div v-if="open" :id="id" ref="pop" class="help-pop" role="dialog" :aria-label="`About ${title}`"
          :style="{ top: pos.top + 'px', left: pos.left + 'px', width: pos.width + 'px' }">
       <h4>{{ title }}</h4>
-      <HelpBody :help="help" />
+      <slot><HelpBody v-if="help" :help="help" /></slot>
     </div>
   </Teleport>
 </template>
+
+<style scoped>
+.toolbar-help { width:34px; justify-content:center; padding:0 }
+</style>

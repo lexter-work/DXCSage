@@ -13,9 +13,12 @@ onMounted(load)
 </script>
 <template>
   <section class="page">
-    <div class="page-actions">
-      <select v-model="status" class="field" aria-label="Status" @change="load"><option value="">All statuses</option>
-        <option v-for="s in ['running', 'waiting', 'done', 'failed', 'cancelled']" :key="s">{{ s }}</option></select></div>
+    <div class="page-toolbar">
+      <div class="toolbar-controls">
+        <select v-model="status" class="field" aria-label="Status" @change="load"><option value="">All statuses</option>
+          <option v-for="s in ['running', 'waiting', 'done', 'failed', 'cancelled']" :key="s">{{ s }}</option></select>
+      </div>
+    </div>
     <DataTable clickable :rows="runs" :columns="[{key:'id',label:'Run',num:true},{key:'username',label:'User'},{key:'title',label:'Chat'},{key:'model',label:'Model',mono:true},{key:'status',label:'Status'},{key:'tokens_in',label:'Tokens in',num:true},{key:'tokens_out',label:'Tokens out',num:true},{key:'started_at',label:'Started',mono:true}]" @select="open">
       <template #title="{ row }"><span :class="{ muted: row.chat_deleted }">{{ row.chat_deleted ? 'Chat deleted' : row.title }}</span></template>
       <template #status="{ row }"><StatusPill :status="row.status" :label="row.status === 'cancelled' ? 'Cancelled' : undefined" /></template>

@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { del, get, post, put } from '../../api'
 import DataTable from '../../components/DataTable.vue'
+import HelpPopover from '../../components/HelpPopover.vue'
 import Drawer from '../../components/Drawer.vue'
 import StatusPill from '../../components/StatusPill.vue'
 import { toast } from '../../toast'
@@ -64,15 +65,18 @@ onMounted(load)
 </script>
 <template>
   <section class="page">
-    <div class="page-actions">
-      <button class="btn primary" :disabled="!choices.length" @click="create">New schedule</button>
+    <div class="page-toolbar">
+      <div class="toolbar-end">
+        <HelpPopover title="Workflow schedules" toolbar>
+          Times are in UTC. A schedule runs as an admin account with the same checks as a chat run. Only read-only workflows can be scheduled. If a run is still going when the next one is due, that one is skipped. After the server was off, a missed run happens once.
+        </HelpPopover>
+        <button class="btn primary" :disabled="!choices.length" @click="create">New schedule</button>
+      </div>
     </div>
-    <div class="callout info"><span>Times are in UTC. A schedule runs as an admin account with the same checks as a chat run. Only read-only workflows can be scheduled. If a run is still going when the next one is due, that one is skipped. After the server was off, a missed run happens once.</span></div>
 
-    <DataTable clickable :rows="rows" :columns="[{key:'name',label:'Name'},{key:'target',label:'Workflow',mono:true},{key:'when',label:'When'},{key:'next_run_at',label:'Next run',mono:true},{key:'last_run_at',label:'Last run',mono:true},{key:'state',label:'Last result'}]" @select="edit">
+    <DataTable clickable :rows="rows" empty-text="No schedules yet." :columns="[{key:'name',label:'Name'},{key:'target',label:'Workflow',mono:true},{key:'when',label:'When (UTC)'},{key:'next_run_at',label:'Next run',mono:true},{key:'last_run_at',label:'Last run',mono:true},{key:'state',label:'Last result'}]" @select="edit">
       <template #state="{ row }"><StatusPill :status="row.state === 'done' ? 'ok' : row.state === 'failed' ? 'fail' : row.state === 'disabled' ? 'off' : 'warn'" :label="row.state === 'waiting' && !row.last_run_id ? 'Not run yet' : row.state" /></template>
     </DataTable>
-    <p v-if="!schedules.length" class="muted">No schedule yet.</p>
 
     <Drawer :open="!!sel" :title="sel?.id ? sel.name : 'New schedule'" @close="sel = null">
       <template v-if="sel">

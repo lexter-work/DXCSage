@@ -16,8 +16,11 @@ const cols = [
 </script>
 <template>
   <section class="page">
-    <div class="page-actions">
-      <select v-model="user" class="field" aria-label="User"><option value="">All users</option><option v-for="u in users" :key="u">{{ u }}</option></select></div>
+    <div class="page-toolbar">
+      <div class="toolbar-controls">
+        <select v-model="user" class="field" aria-label="User"><option value="">All users</option><option v-for="u in users" :key="u">{{ u }}</option></select>
+      </div>
+    </div>
     <DataTable :rows="rows" :columns="cols">
       <template v-for="c in cols.filter(c => c.num)" :key="c.key" #[c.key]="{ row }">{{ row[c.key].toLocaleString() }}</template>
       <template v-if="rows.length" #foot>
