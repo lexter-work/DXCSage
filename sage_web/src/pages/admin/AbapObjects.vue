@@ -40,7 +40,6 @@ function onKey(e: KeyboardEvent) {
 </script>
 <template>
   <section class="page">
-    <div class="head"><div><h1>ABAP objects</h1><p>The custom function group and function modules an admin creates on each SAP system: what each one does, how to create it, and the code to paste.</p></div></div>
     <div class="abap">
       <aside class="abaplist">
         <label class="lbl" for="abap-sys">Show names for system</label>

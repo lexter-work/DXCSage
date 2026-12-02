@@ -23,10 +23,6 @@ async function submit() {
   <div class="login">
     <div class="l">
       <img :src="logo" alt="DXC Technology">
-      <div>
-        <h1>SAP work, run through approved workflows.</h1>
-        <p>Sage runs fixed SAP workflows on systems your admin registers. Every request, step and admin action is written to a hash-chained audit log.</p>
-      </div>
       <ul>
         <li><b>RFC only</b> · no SSH, no database clients</li>
         <li><b>Read-only health checks</b> before any workflow runs</li>
@@ -35,8 +31,6 @@ async function submit() {
     </div>
     <div class="r">
       <form @submit.prevent="submit">
-        <h2>Sign in to Sage</h2>
-        <p>Use the local account your admin created.</p>
         <label class="lbl">Username<input v-model="username" class="field" autocomplete="username" required></label>
         <label class="lbl">Password<input v-model="password" class="field" type="password" autocomplete="current-password" required></label>
         <button class="btn primary" :disabled="busy"><span v-if="busy" class="spinner" />Sign in</button>

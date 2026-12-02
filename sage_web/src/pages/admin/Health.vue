@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import { get, post } from '../../api'
 import StatusPill from '../../components/StatusPill.vue'
 import { toast } from '../../toast'
@@ -16,19 +16,12 @@ async function recheck(system_id?: number) {
 }
 
 const count = (h: string) => m.value.cells.filter((c: any) => c.health === h).length
-const blocking = computed(() => m.value.systems.filter((s: any) => m.value.cells.some((c: any) => c.system_id === s.id && c.health === 'fail')).map((s: any) => s.label))
-const title = computed(() => {
-  if (!m.value.cells.length) return 'No workflow is set up on any system yet'
-  const b = blocking.value
-  if (!b.length) return 'No system is blocking a workflow'
-  return b.length === 1 ? `${b[0]} is the only system blocking a workflow` : `${b.slice(0, -1).join(', ')} and ${b[b.length - 1]} are blocking workflows`
-})
 const CELL: Record<string, [string, string]> = { pass: ['cellok', 'Pass'], warn: ['cellwarn', 'Warn'], fail: ['cellbad', 'Fail'], unknown: ['celloff', 'Not checked'] }
 onMounted(load)
 </script>
 <template>
   <section class="page">
-    <div class="head"><div><h1>{{ title }}</h1><p>Health per system and workflow. Checks are read-only and never run a write function.</p></div><span class="sp" />
+    <div class="page-actions">
       <button class="btn primary" :disabled="busy==='all'" @click="recheck()"><span v-if="busy==='all'" class="spinner" />Re-check all</button></div>
     <div v-if="m.cells.length" class="summary">
       <div class="big">{{ count('pass') }}<span> / {{ m.cells.length }} setups pass</span></div>

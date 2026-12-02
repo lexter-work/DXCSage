@@ -23,7 +23,7 @@ onMounted(load)
 </script>
 <template>
   <section class="page">
-    <div class="head"><div><h1>Users</h1><p>Local accounts. Accounts are disabled, never deleted.</p></div><span class="sp" />
+    <div class="page-actions">
       <button class="btn primary" @click="creating = true">New user</button></div>
     <DataTable clickable :rows="users" :columns="[{key:'username',label:'Username'},{key:'role',label:'Role'},{key:'disabled',label:'Status'},{key:'created_at',label:'Created',mono:true}]" @select="sel = $event">
       <template #role="{ row }"><span class="role" :class="row.role">{{ row.role }}</span></template>

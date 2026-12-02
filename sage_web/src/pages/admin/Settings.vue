@@ -14,7 +14,6 @@ const grouped = computed(() => GROUPS.map(([label, prefixes]) => [label, Object.
   key, secret: isSecret(v), set: isSecret(v) && v.set, value: JSON.stringify(v),
 }))] as const).filter(([, l]) => l.length))
 const missing = computed(() => [['providers.anthropic_api_key', 'Claude'], ['providers.openai_api_key', 'GPT']].filter(([k]) => raw.value[k] && !raw.value[k].set))
-const title = computed(() => !Object.keys(raw.value).length ? 'Settings' : missing.value.length === 2 ? 'Claude and GPT have no API key yet' : missing.value.length ? `${missing.value[0][1]} has no API key yet` : 'Settings')
 const load = async () => (raw.value = await get('api/settings'))
 async function syncModels() {
   busy.value = 'sync'
@@ -38,7 +37,6 @@ onMounted(load)
 </script>
 <template>
   <section class="page">
-    <div class="head"><div><h1>{{ title }}</h1><p>All configuration lives here. Secret values are write-only. Every change is written to the audit log as config.change.</p></div></div>
     <div v-if="missing.length" class="callout" style="margin-bottom:16px"><span><template v-for="([k, n], i) in missing" :key="k"><b>{{ k }} is not set.</b> <template v-if="i === missing.length - 1">Users can only start {{ missing.length === 2 ? 'no' : n === 'GPT' ? 'Claude' : 'GPT' }} chats until you add it.</template></template></span></div>
     <div class="panel tablewrap"><table>
       <thead><tr><th style="width:280px">Setting</th><th>Value</th></tr></thead>

@@ -64,8 +64,9 @@ onMounted(load)
 </script>
 <template>
   <section class="page">
-    <div class="head"><div><h1>Schedules</h1><p>Run a read-only workflow again and again, without a chat. Combine it with email groups to be told when a state changes, for example SUM going to ERROR.</p></div>
-      <span class="sp" /><button class="btn primary" :disabled="!choices.length" @click="create">New schedule</button></div>
+    <div class="page-actions">
+      <button class="btn primary" :disabled="!choices.length" @click="create">New schedule</button>
+    </div>
     <div class="callout info"><span>Times are in UTC. A schedule runs as an admin account with the same checks as a chat run. Only read-only workflows can be scheduled. If a run is still going when the next one is due, that one is skipped. After the server was off, a missed run happens once.</span></div>
 
     <DataTable clickable :rows="rows" :columns="[{key:'name',label:'Name'},{key:'target',label:'Workflow',mono:true},{key:'when',label:'When'},{key:'next_run_at',label:'Next run',mono:true},{key:'last_run_at',label:'Last run',mono:true},{key:'state',label:'Last result'}]" @select="edit">

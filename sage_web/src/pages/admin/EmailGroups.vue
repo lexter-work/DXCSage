@@ -49,8 +49,9 @@ onMounted(load)
 </script>
 <template>
   <section class="page">
-    <div class="head"><div><h1>Email groups</h1><p>Groups of people who get an email when a workflow changes state. Members can be anyone with an email address, also people who have no account in Sage. Tag a group to a workflow on the Workflows page.</p></div>
-      <span class="sp" /><button class="btn primary" @click="create">New group</button></div>
+    <div class="page-actions">
+      <button class="btn primary" @click="create">New group</button>
+    </div>
 
     <div v-if="!ready" class="callout" role="status"><span>Sending is not set up. An admin sets the mail server, the from address and <span class="mono">email.enabled</span> in the <router-link to="/admin/settings">settings</router-link>. Nothing is sent until then.</span></div>
 

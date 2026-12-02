@@ -26,6 +26,7 @@ const crumb = computed(() => {
   const all = [...work.map(w => ['Work', w[0], w[1]]), ...admin.map(a => ['Admin', a[0], a[1]])]
   const hit = all.find(([, to]) => here(to))
   if (hit) return [hit[0], hit[2], ...(route.path.startsWith('/admin/workflows/') ? ['Setup guide'] : [])]
+  if (route.path === '/login') return ['Sign in']
   return route.path === '/account' ? ['Account'] : []
 })
 const initials = computed(() => (session.user?.username ?? '').slice(0, 2).toUpperCase())
@@ -37,7 +38,10 @@ const bare = computed(() => !session.user)
     <img class="logo" :src="logo" alt="DXC Technology">
     <span class="div" aria-hidden="true" />
     <span class="product">Sage</span>
-    <span v-if="!bare" class="ctx"><template v-for="(c, i) in crumb" :key="i"><span v-if="i">·</span><b v-if="i === crumb.length - 1">{{ c }}</b><span v-else>{{ c }}</span></template></span>
+    <div v-if="crumb.length" class="ctx">
+      <template v-for="(c, i) in crumb.slice(0, -1)" :key="i"><span>{{ c }}</span><span aria-hidden="true">·</span></template>
+      <h1>{{ crumb[crumb.length - 1] }}</h1>
+    </div>
     <span class="sp" />
     <div class="seg" role="group" aria-label="Theme">
       <button v-for="m in modes" :key="m" :aria-pressed="mode === m" @click="pick(m)">{{ m.charAt(0).toUpperCase() + m.slice(1) }}</button>

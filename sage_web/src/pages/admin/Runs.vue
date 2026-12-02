@@ -13,7 +13,7 @@ onMounted(load)
 </script>
 <template>
   <section class="page">
-    <div class="head"><div><h1>Runs</h1><p>Every request, including runs of deleted chats.</p></div><span class="sp" />
+    <div class="page-actions">
       <select v-model="status" class="field" aria-label="Status" @change="load"><option value="">All statuses</option>
         <option v-for="s in ['running', 'waiting', 'done', 'failed', 'cancelled']" :key="s">{{ s }}</option></select></div>
     <DataTable clickable :rows="runs" :columns="[{key:'id',label:'Run',num:true},{key:'username',label:'User'},{key:'title',label:'Chat'},{key:'model',label:'Model',mono:true},{key:'status',label:'Status'},{key:'tokens_in',label:'Tokens in',num:true},{key:'tokens_out',label:'Tokens out',num:true},{key:'started_at',label:'Started',mono:true}]" @select="open">

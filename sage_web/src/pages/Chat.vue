@@ -262,9 +262,9 @@ onBeforeUnmount(() => { closeStream(); clearInterval(tick); window.removeEventLi
     </aside>
 
     <div class="conv">
-      <div class="convhead">
+      <div class="convhead" :class="{ 'no-thread': !current }">
         <button ref="openBtn" class="btn sm chatsbtn" aria-controls="threads" :aria-expanded="thopen" @click="thopen = true"><Icon name="chat" />Chats<span class="count">{{ chats.length }}</span></button>
-        <h2>{{ current?.title ?? 'Chat' }}</h2>
+        <h2 v-if="current">{{ current.title }}</h2>
         <template v-if="current">
           <span class="chip"><span class="k">Model</span>
             <select v-model="current.provider" class="plainsel" aria-label="Provider" @change="current.model = providers[current.provider]?.[0] ?? current.model; changeModel()">

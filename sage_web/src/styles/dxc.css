@@ -49,7 +49,7 @@ svg.i{width:16px;height:16px;flex:none;stroke:currentColor;fill:none;stroke-widt
 .bar .div{width:1px;height:22px;background:var(--divider)}
 .bar .product{font-weight:600;font-size:15px;letter-spacing:-.01em}
 .bar .ctx{margin-left:18px;display:flex;align-items:center;gap:8px;font-size:12.5px;color:#B8B8BD;min-width:0}
-.bar .ctx b{color:var(--canvas);font-weight:500}
+.bar .ctx h1{margin:0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--canvas);font-size:inherit;font-weight:600}
 .bar .sp{flex:1}
 .seg{display:inline-flex;border:1px solid var(--header-line);border-radius:4px;overflow:hidden}
 .seg button{background:none;border:0;padding:4px 10px;font-size:12px;color:#B8B8BD;cursor:pointer;}
@@ -74,9 +74,7 @@ main{min-width:0}
 /* ---------- primitives ---------- */
 .page{padding:28px 32px 48px;max-width:1520px}
 .head{display:flex;align-items:flex-end;gap:16px;margin-bottom:22px;flex-wrap:wrap}
-.head h1{margin:0;font-size:clamp(22px,3vw,28px);font-weight:700;letter-spacing:-.02em;line-height:1.15}
-.head p{margin:6px 0 0;color:var(--ink-2);max-width:62ch}
-.head .sp{flex:1}
+.page-actions{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px;margin-bottom:16px}
 .btn{display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 14px;border-radius:4px;border:1px solid var(--line-2);background:var(--panel);cursor:pointer;font-weight:500;font-size:13px;white-space:nowrap}
 .btn:hover{border-color:var(--ink-2)}
 .btn.primary{background:var(--fill);border-color:var(--fill);color:var(--fill-ink);font-weight:600}
@@ -124,6 +122,7 @@ td.num,th.num{text-align:right;font-family:var(--mono);font-variant-numeric:tabu
 
 .conv{display:flex;flex-direction:column;min-width:0;min-height:0}
 .convhead{display:flex;align-items:center;gap:10px;padding:14px 28px;border-bottom:1px solid var(--line);background:var(--panel);flex-wrap:wrap}
+.convhead.no-thread{display:none}
 .convhead h2{margin:0;font-size:16px;font-weight:600;letter-spacing:-.01em;margin-right:auto;min-width:0}
 .chip{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border:1px solid var(--line-2);border-radius:4px;font-size:12.5px;background:var(--panel);white-space:nowrap}
 .chip .k{color:var(--ink-2)}
@@ -225,14 +224,10 @@ pre{margin:0 18px 14px;background:var(--sunken);border:1px solid var(--line);bor
 .login{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);min-height:calc(100vh - 56px)}
 .login .l{background:var(--charcoal);color:var(--canvas);padding:clamp(28px,6vw,72px);display:flex;flex-direction:column;justify-content:space-between;gap:40px}
 .login .l img{height:40px;width:auto;align-self:flex-start}
-.login .l h1{font-size:clamp(30px,4.4vw,52px);line-height:1.05;letter-spacing:-.03em;margin:0;font-weight:700;max-width:14ch}
-.login .l p{color:#B8B8BD;max-width:44ch;margin:16px 0 0;font-size:15px}
 .login .l ul{list-style:none;padding:0;margin:0;display:grid;gap:10px;font-size:13px;color:#B8B8BD;border-top:1px solid #38383B;padding-top:18px}
 .login .l li b{color:var(--canvas);font-weight:500;font-family:var(--mono);font-size:12.5px}
 .login .r{display:grid;place-items:center;padding:32px}
 .login form{width:min(360px,100%);display:grid;gap:14px}
-.login form h2{margin:0;font-size:22px;letter-spacing:-.01em}
-.login form p{margin:-6px 0 6px;color:var(--ink-2);font-size:13px}
 .login .btn.primary{height:40px;justify-content:center}
 
 .note{font-size:12px;color:var(--ink-2);margin-top:16px}
@@ -353,11 +348,13 @@ select.field{appearance:none;-webkit-appearance:none;padding-left:8px;padding-ri
   .nav[aria-current="page"]::before{left:8px;right:8px;top:auto;bottom:-6px;width:auto;height:3px;border-radius:2px 2px 0 0}
   .chat{grid-template-columns:minmax(0,1fr);height:auto}
   .threads{display:none}
-  .bar .ctx{display:none}
+  .bar .ctx{margin-left:0}
+  .bar .ctx > span{display:none}
   .wf{grid-template-columns:minmax(0,1fr);gap:14px}
   .login{grid-template-columns:minmax(0,1fr)}
 }
 @media (max-width:640px){
+  .bar{gap:8px;padding-inline:12px}
   .page{padding:20px 16px 40px}
   .msgs,.composer,.convhead{padding-left:16px;padding-right:16px}
   .runmeta{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -378,6 +375,7 @@ select.field{appearance:none;-webkit-appearance:none;padding-left:8px;padding-ri
 .chatsbtn,.thclose,.thscrim{display:none}
 @media (max-width:1000px){
   .chatsbtn{display:inline-flex}
+  .convhead.no-thread{display:flex}
   .threads{display:flex;position:fixed;top:56px;left:0;bottom:0;width:min(320px,86vw);z-index:36;
     transform:translateX(-100%);visibility:hidden;box-shadow:var(--shadow);background:var(--bg)}
   .chat.thopen .threads{transform:none;visibility:visible}

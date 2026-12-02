@@ -47,7 +47,6 @@ onMounted(load)
 </script>
 <template>
   <section class="page">
-    <div class="head"><div><h1>Workflows</h1><p>The model sees a workflow only after you set it up and enable it on a system.</p></div></div>
     <div v-for="w in workflows" :key="w.name" class="wf">
       <div>
         <h2>{{ w.name }}</h2>

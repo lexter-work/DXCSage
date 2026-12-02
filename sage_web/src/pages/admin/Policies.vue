@@ -48,8 +48,9 @@ onMounted(load)
 </script>
 <template>
   <section class="page">
-    <div class="head"><div><h1>Policies</h1><p>Written company rules for role and user-role changes. The structured rules (restricted objects, wildcards, activity levels) are checked by code. These documents are read by the AI in the chat, against each request.</p></div>
-      <span class="sp" /><button class="btn primary" @click="create">New policy</button></div>
+    <div class="page-actions">
+      <button class="btn primary" @click="create">New policy</button>
+    </div>
     <div class="callout info"><span>How it works: when a request is reviewed, the AI reads each required policy, compares it with the exact changes, and records its findings. A finding blocks the change. A verdict counts only for that exact request and that exact text, so editing the policy asks for a new review. It is an AI judgment, not an access control: the structured checks and the review gate stay in force.</span></div>
 
     <DataTable clickable :rows="policies" :columns="[{key:'name',label:'Policy'},{key:'required',label:'Applies to'},{key:'reviews',label:'Reviews recorded',num:true},{key:'updated_at',label:'Updated',mono:true}]" @select="open">

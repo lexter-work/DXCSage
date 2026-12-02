@@ -33,7 +33,7 @@ onMounted(load)
 </script>
 <template>
   <section class="page">
-    <div class="head"><div><h1>Audit log</h1><p>Append-only and hash-chained. Every request, task and admin action is here.</p></div><span class="sp" />
+    <div class="page-actions">
       <button class="btn" :disabled="busy==='verify'" @click="verify"><span v-if="busy==='verify'" class="spinner" />Verify chain</button><a class="btn" href="api/audit/export.csv" download>Export CSV</a></div>
     <div v-if="verified && verified.startsWith('Audit chain verified')" class="ok-line"><Icon name="check" />{{ verified }}</div>
     <div class="filters">

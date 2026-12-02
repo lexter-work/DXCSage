@@ -81,7 +81,7 @@ onMounted(load)
 </script>
 <template>
   <section class="page">
-    <div class="head"><div><h1>Systems</h1><p>SAP systems Sage can reach through one RFC account each. Systems are disabled, never deleted.</p></div><span class="sp" />
+    <div class="page-actions">
       <button class="btn primary" @click="creating = true">Register system</button></div>
     <DataTable clickable :rows="systems" :columns="[{key:'label',label:'Label',mono:true},{key:'sid',label:'SID',mono:true},{key:'ashost',label:'Host',mono:true},{key:'sysnr',label:'Sys. no.',num:true},{key:'client',label:'Client',num:true},{key:'rfc_user',label:'RFC user',mono:true},{key:'status',label:'Status'}]" @select="open">
       <template #status="{ row }"><StatusPill :status="row.status" /></template>

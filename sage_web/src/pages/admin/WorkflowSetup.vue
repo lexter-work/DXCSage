@@ -132,7 +132,6 @@ onMounted(() => load().catch(toast))
 <template>
   <section v-if="guide" class="page">
     <div class="crumb"><router-link to="/admin/workflows">Workflows</router-link><span>/</span><span class="mono">{{ guide.workflow }}</span><span>/</span><span>{{ guide.system.label }}</span></div>
-    <div class="head"><div><h1><span class="mono">{{ guide.workflow }}</span> on {{ guide.system.label }}</h1><p>{{ guide.description }}</p></div></div>
     <p class="bigline">{{ headline }}</p>
     <div class="bar-prog" aria-hidden="true"><i :style="{ width: total ? (100 * passed / total) + '%' : '0%' }" /></div>
     <span class="muted" style="font-size:12.5px">{{ guide.system.sid }} · client {{ guide.system.client }} · RFC user <span class="mono">{{ guide.system.rfc_user }}</span></span>

@@ -16,7 +16,6 @@ async function submit() {
 </script>
 <template>
   <section class="page">
-    <div class="head"><div><h1>Account</h1><p>{{ session.user?.username }} · {{ session.user?.role }}</p></div></div>
     <div v-if="session.user?.must_change_password" class="callout" style="max-width:420px;margin-bottom:18px"><span><b>Change your password to continue.</b> This shows on first sign-in and after an admin resets your password.</span></div>
     <form class="form" @submit.prevent="submit">
       <label class="lbl">Current password<input v-model="old" class="field" type="password" autocomplete="current-password" required></label>
