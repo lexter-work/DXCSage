@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { get, post } from '../../api'
 import Icon from '../../components/Icon.vue'
+import PageSplit from '../../components/PageSplit.vue'
 import StatusPill from '../../components/StatusPill.vue'
 import { toast } from '../../toast'
 
@@ -190,114 +191,117 @@ async function copyRequest() {
 
 <template>
   <section class="page">
-    <div class="auth-toolbar">
-      <p class="auth-check muted" role="status">
-        <template v-if="refreshing">Rechecking systems…</template>
-        <template v-else-if="latestCheck">Last check · <time :datetime="latestCheck.toISOString()">{{ checkTime.format(latestCheck) }}</time></template>
-        <template v-else-if="!loading && !failed">No authorization checks recorded</template>
-      </p>
-      <div class="auth-actions">
+    <PageSplit label="System authorization coverage" sidebar-label="system list" :available="!!selected && !loading && !failed">
+      <template #search>
+        <input v-model="search" type="search" class="field" aria-label="Search authorization values"
+               placeholder="Search values" :disabled="!selected">
+      </template>
+      <template #filters>
+        <select v-model="workflow" class="field auth-workflow-filter" aria-label="Workflow" :disabled="!selected">
+          <option value="">All workflows</option>
+          <option v-for="entry in selected?.workflows" :key="entry.workflow" :value="entry.workflow">{{ entry.workflow }}</option>
+        </select>
+      </template>
+      <template #summary>
+        <p class="auth-check muted" role="status">
+          <template v-if="refreshing">Rechecking systems…</template>
+          <template v-else-if="latestCheck">Last check · <time :datetime="latestCheck.toISOString()">{{ checkTime.format(latestCheck) }}</time></template>
+          <template v-else-if="!loading && !failed">No authorization checks recorded</template>
+        </p>
+      </template>
+      <template #actions>
         <button class="btn" :disabled="loading || refreshing" @click="refresh">
           <span v-if="refreshing" class="spinner" />Recheck systems
         </button>
         <button class="btn primary" :disabled="refreshing || !overall.missing && !overall.review" @click="prepareRequest()">
           <Icon name="runs" />Request all systems
         </button>
-      </div>
-    </div>
+      </template>
 
-    <p v-if="loading" class="muted" role="status">Loading authorization coverage…</p>
-    <p v-else-if="failed" class="callout" role="status">Authorization coverage could not be loaded. Try rechecking the systems.</p>
-    <template v-else>
-      <p v-if="unavailable" class="callout auth-warning" role="status">
-        Some workflow coverage could not be loaded. Counts and requests use the available results.
-      </p>
-      <p v-if="!selected" class="muted">
-        No authorization values to display. Run a health check on a workflow’s setup page.
-      </p>
-      <template v-else>
-        <section class="auth-metrics" aria-label="Authorization summary across all systems">
+      <template #before>
+        <p v-if="!loading && !failed && unavailable" class="callout auth-warning" role="status">
+          Some workflow coverage could not be loaded. Counts and requests use the available results.
+        </p>
+        <section v-if="!loading && !failed && selected" class="auth-metrics" aria-label="Authorization summary across all systems">
           <div v-for="metric in metrics" :key="metric.key" class="panel auth-metric">
             <p><span class="auth-dot" :class="metric.key" aria-hidden="true" />{{ metric.label }}</p>
             <strong>{{ metric.value }}</strong>
             <small>{{ metric.detail }}</small>
           </div>
         </section>
-
-        <section class="panel auth-workspace" aria-label="System authorization coverage">
-          <div class="auth-systems">
-            <h2 id="auth-systems-title">SAP systems</h2>
-            <div class="auth-system-list" role="group" aria-labelledby="auth-systems-title">
-              <button v-for="system in systemList" :key="system.system_id" type="button" class="auth-system"
-                :aria-pressed="system.system_id === selectedId" @click="selectSystem(system.system_id)">
-                <span class="auth-system-name">{{ system.label }}</span>
-                <span class="auth-system-count">{{ system.pending }}<span class="auth-sr-only"> values need action</span></span>
-                <span class="mono muted auth-system-meta">{{ system.sid }}<template v-if="system.client"> · Client {{ system.client }}</template></span>
-              </button>
-            </div>
-          </div>
-
-          <div class="auth-coverage">
-            <header class="auth-coverage-head">
-              <div>
-                <h2>{{ selected.label }}</h2>
-                <p class="muted">
-                  <code class="mono">{{ selected.sid }}</code>
-                  <template v-if="selected.client"> · Client <code class="mono">{{ selected.client }}</code></template>
-                  <template v-if="selected.rfc_user"> · RFC user <code class="mono">{{ selected.rfc_user }}</code></template>
-                </p>
-              </div>
-              <button class="btn" :disabled="refreshing || !selected.pending" @click="prepareRequest(selected)">Prepare system request</button>
-            </header>
-
-            <div v-if="selectedRows.some(isPriority)" class="callout auth-prerequisite">
-              <Icon name="alert" />
-              <div><strong>Request this authorization first</strong>
-                <div><code class="mono">SUSR_USER_AUTH_FOR_OBJ_GET</code> lets Sage verify the RFC user’s other authorization values.</div>
-              </div>
-            </div>
-
-            <div class="auth-filters">
-              <div class="auth-status-filters" role="group" aria-label="Filter by authorization status">
-                <button v-for="(label, key) in FILTERS" :key="key" class="btn sm auth-filter" type="button"
-                  :aria-pressed="status === key" @click="status = key">{{ label }} {{ filterCounts[key] }}</button>
-              </div>
-              <div class="auth-fields">
-                <select v-model="workflow" class="field" aria-label="Workflow">
-                  <option value="">All workflows</option>
-                  <option v-for="entry in selected.workflows" :key="entry.workflow" :value="entry.workflow">{{ entry.workflow }}</option>
-                </select>
-                <input v-model="search" type="search" class="field" aria-label="Search authorization values" placeholder="Search values">
-              </div>
-              <button v-if="workflowPending" class="btn sm" :disabled="refreshing" @click="prepareRequest(selected, workflow)">Prepare workflow request</button>
-            </div>
-
-            <div class="tablewrap" tabindex="0" role="region" aria-label="Authorization values table">
-              <table class="auth-table">
-                <thead><tr><th scope="col">Authorization object</th><th scope="col">Field</th><th scope="col">Required value</th><th scope="col">Workflow</th><th scope="col">Status</th></tr></thead>
-                <tbody>
-                  <tr v-for="row in visibleRows" :key="row.key">
-                    <td><code class="mono">{{ row.object }}</code></td>
-                    <td><code class="mono">{{ row.field }}</code></td>
-                    <td>
-                      <strong class="mono">{{ row.value }}</strong>
-                      <span v-if="isPriority(row)" class="auth-detail auth-priority-label">Verification prerequisite</span>
-                      <span v-else-if="row.source || row.note" class="auth-detail muted">
-                        <template v-if="row.source">Needed by {{ row.source }}</template><template v-if="row.source && row.note"> · </template>{{ row.note }}
-                      </span>
-                    </td>
-                    <td><router-link class="mono" :to="`/admin/workflows/${row.workflow}/${selected.system_id}`">{{ row.workflow }}</router-link></td>
-                    <td><StatusPill :class="`auth-pill-${row.status}`" :status="row.status" :label="STATUS_LABEL[row.status]" /></td>
-                  </tr>
-                  <tr v-if="!visibleRows.length"><td colspan="5" class="muted">No authorization values match these filters.</td></tr>
-                </tbody>
-              </table>
-            </div>
-            <p class="auth-results muted" role="status">Showing {{ visibleRows.length }} of {{ selectedRows.length }} authorization values for {{ selected.sid }}</p>
-          </div>
-        </section>
       </template>
-    </template>
+
+      <template #sidebar>
+        <div class="auth-systems">
+          <h2 id="auth-systems-title">SAP systems</h2>
+          <div class="auth-system-list" role="group" aria-labelledby="auth-systems-title">
+            <button v-for="system in systemList" :key="system.system_id" type="button" class="auth-system"
+              :aria-pressed="system.system_id === selectedId" @click="selectSystem(system.system_id)">
+              <span class="auth-system-name">{{ system.label }}</span>
+              <span class="auth-system-count">{{ system.pending }}<span class="auth-sr-only"> values need action</span></span>
+              <span class="mono muted auth-system-meta">{{ system.sid }}<template v-if="system.client"> · Client {{ system.client }}</template></span>
+            </button>
+          </div>
+        </div>
+      </template>
+
+      <p v-if="loading" class="muted" role="status">Loading authorization coverage…</p>
+      <p v-else-if="failed" class="callout" role="status">Authorization coverage could not be loaded. Try rechecking the systems.</p>
+      <p v-else-if="!selected" class="muted">
+        No authorization values to display. Run a health check on a workflow’s setup page.
+      </p>
+      <div v-else class="auth-coverage">
+        <header class="auth-coverage-head">
+          <div>
+            <h2>{{ selected.label }}</h2>
+            <p class="muted">
+              <code class="mono">{{ selected.sid }}</code>
+              <template v-if="selected.client"> · Client <code class="mono">{{ selected.client }}</code></template>
+              <template v-if="selected.rfc_user"> · RFC user <code class="mono">{{ selected.rfc_user }}</code></template>
+            </p>
+          </div>
+          <button class="btn" :disabled="refreshing || !selected.pending" @click="prepareRequest(selected)">Prepare system request</button>
+        </header>
+
+        <div v-if="selectedRows.some(isPriority)" class="callout auth-prerequisite">
+          <Icon name="alert" />
+          <div><strong>Request this authorization first</strong>
+            <div><code class="mono">SUSR_USER_AUTH_FOR_OBJ_GET</code> lets Sage verify the RFC user’s other authorization values.</div>
+          </div>
+        </div>
+
+        <div class="auth-filters">
+          <div class="auth-status-filters" role="group" aria-label="Filter by authorization status">
+            <button v-for="(label, key) in FILTERS" :key="key" class="btn sm auth-filter" type="button"
+              :aria-pressed="status === key" @click="status = key">{{ label }} {{ filterCounts[key] }}</button>
+          </div>
+          <button v-if="workflowPending" class="btn sm" :disabled="refreshing" @click="prepareRequest(selected, workflow)">Prepare workflow request</button>
+        </div>
+
+        <div class="tablewrap" tabindex="0" role="region" aria-label="Authorization values table">
+          <table class="auth-table">
+            <thead><tr><th scope="col">Authorization object</th><th scope="col">Field</th><th scope="col">Required value</th><th scope="col">Workflow</th><th scope="col">Status</th></tr></thead>
+            <tbody>
+              <tr v-for="row in visibleRows" :key="row.key">
+                <td><code class="mono">{{ row.object }}</code></td>
+                <td><code class="mono">{{ row.field }}</code></td>
+                <td>
+                  <strong class="mono">{{ row.value }}</strong>
+                  <span v-if="isPriority(row)" class="auth-detail auth-priority-label">Verification prerequisite</span>
+                  <span v-else-if="row.source || row.note" class="auth-detail muted">
+                    <template v-if="row.source">Needed by {{ row.source }}</template><template v-if="row.source && row.note"> · </template>{{ row.note }}
+                  </span>
+                </td>
+                <td><router-link class="mono" :to="`/admin/workflows/${row.workflow}/${selected.system_id}`">{{ row.workflow }}</router-link></td>
+                <td><StatusPill :class="`auth-pill-${row.status}`" :status="row.status" :label="STATUS_LABEL[row.status]" /></td>
+              </tr>
+              <tr v-if="!visibleRows.length"><td colspan="5" class="muted">No authorization values match these filters.</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="auth-results muted" role="status">Showing {{ visibleRows.length }} of {{ selectedRows.length }} authorization values for {{ selected.sid }}</p>
+      </div>
+    </PageSplit>
 
     <dialog ref="dialog" class="auth-dialog" aria-labelledby="auth-request-title" @close="copyFeedback = ''">
       <header>
@@ -317,11 +321,10 @@ async function copyRequest() {
 </template>
 
 <style scoped>
-.auth-toolbar,.auth-coverage-head,.auth-filters{display:flex;align-items:center;justify-content:space-between;gap:8px 16px;flex-wrap:wrap}
-.auth-toolbar{margin-bottom:18px}
+.auth-coverage-head,.auth-filters{display:flex;align-items:center;justify-content:space-between;gap:8px 16px;flex-wrap:wrap}
 .auth-check,.auth-coverage-head p{margin:0;font-size:12px}
-.auth-actions,.auth-fields,.auth-status-filters{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.auth-actions{justify-content:flex-end;margin-inline-start:auto}
+.auth-status-filters{display:flex;align-items:center;flex-wrap:wrap}
+.auth-workflow-filter{max-width:100%}
 .auth-warning{margin:0 0 16px}
 .auth-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:20px}
 .auth-metric{padding:12px 16px}
@@ -333,8 +336,7 @@ async function copyRequest() {
 .auth-dot.missing{color:var(--red)}
 .auth-dot.review{color:var(--warn)}
 .auth-dot.granted{color:var(--ok)}
-.auth-workspace{display:grid;grid-template-columns:minmax(154px,22%) minmax(0,1fr)}
-.auth-systems{min-width:0;padding:15px 10px;background:var(--sunken);border-inline-end:1px solid var(--line);border-radius:6px 0 0 6px}
+.auth-systems{min-width:0;padding:15px 10px}
 .auth-systems h2{margin:0 8px 10px;font-size:14px}
 .auth-system-list{display:grid;gap:5px}
 .auth-system{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 5px;align-items:center;width:100%;padding:9px 8px;border:1px solid transparent;border-radius:4px;background:transparent;text-align:start;cursor:pointer}
@@ -354,10 +356,6 @@ async function copyRequest() {
 .auth-status-filters{gap:4px}
 .auth-filter{background:transparent;border-color:transparent;font-weight:500}
 .auth-filter[aria-pressed="true"]{color:var(--accent);background:color-mix(in srgb,var(--accent) 8%,var(--panel));border-color:color-mix(in srgb,var(--accent) 22%,var(--panel));font-weight:650}
-.auth-fields{max-width:100%}
-.auth-fields .field{height:32px;max-width:100%;font-size:12px}
-.auth-fields input{width:150px}
-.auth-fields select{width:165px}
 .auth-table th{background:var(--sunken);border-top:1px solid var(--line)}
 .auth-table th,.auth-table td{padding:9px 11px;vertical-align:top}
 .auth-table th:first-child,.auth-table td:first-child{padding-inline-start:18px}
@@ -384,15 +382,7 @@ async function copyRequest() {
 @media (max-width:600px){
   .auth-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:14px}
   .auth-metric{padding:9px 11px}
-  .auth-workspace{display:block}
-  .auth-systems{border-inline-end:0;border-bottom:1px solid var(--line);border-radius:6px 6px 0 0}
-  .auth-systems h2{margin-inline:0}
-  .auth-system-list{display:flex;overflow-x:auto;padding:3px;scroll-padding:3px}
-  .auth-system{width:auto;min-width:132px;max-width:220px;flex:none}
   .auth-coverage-head,.auth-filters,.auth-results{padding-inline:11px}
   .auth-prerequisite{margin-inline:11px}
-  .auth-fields{width:100%}
-  .auth-fields select{width:135px}
-  .auth-fields input{flex:1;min-width:100px;width:auto}
 }
 </style>

@@ -5,6 +5,7 @@ const P: Record<string, string> = {
   usage: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
   systems: '<rect x="3" y="4" width="18" height="7" rx="1"/><rect x="3" y="13" width="18" height="7" rx="1"/><path d="M7 7.5h.01M7 16.5h.01"/>',
   workflows: '<circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.5 6H15a3 3 0 0 1 0 6H9a3 3 0 0 0 0 6h6.5"/>',
+  abap: '<path d="M7 4h12a1 1 0 0 1 1 1v11"/><rect x="3.5" y="7.5" width="13" height="13" rx="2"/><path d="m8.5 12-2 2 2 2m3-4 2 2-2 2"/>',
   health: '<path d="M3 12h4l3-7 4 14 3-7h4"/>',
   runs: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
   audit: '<path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/>',

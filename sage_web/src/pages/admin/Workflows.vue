@@ -3,7 +3,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 
 // Keep the catalog view when navigating into a setup guide and back.
 const catalog = reactive({
-  search: '', status: 'all', workflow: '', expanded: true,
+  search: '', status: 'all', workflow: '', expanded: true, width: 280,
 })
 </script>
 
@@ -11,7 +11,7 @@ const catalog = reactive({
 import { useRouter } from 'vue-router'
 import { get, post, put } from '../../api'
 import Drawer from '../../components/Drawer.vue'
-import Icon from '../../components/Icon.vue'
+import PageSplit from '../../components/PageSplit.vue'
 import StatusPill from '../../components/StatusPill.vue'
 import { toast } from '../../toast'
 import { workflowLabel } from '../../workflow-label'
@@ -150,34 +150,33 @@ onMounted(load)
 </script>
 <template>
   <section class="page">
-    <div class="catalog-toolbar">
-      <div class="catalog-search">
-        <button class="btn" type="button" aria-controls="workflow-options" :aria-expanded="catalog.expanded"
-                @click="catalog.expanded = !catalog.expanded">
-          <Icon :name="catalog.expanded ? 'collapse' : 'expand'" />
-          {{ catalog.expanded ? 'Hide workflow list' : 'Show workflow list' }}
-        </button>
+    <PageSplit v-model:expanded="catalog.expanded" v-model:width="catalog.width"
+               label="Workflow catalog" sidebar-label="workflow list" :available="!!selected">
+      <template #search>
         <input v-model="catalog.search" class="field" type="search" aria-label="Search workflows" placeholder="Search workflows">
-      </div>
-      <select v-model="catalog.status" class="field" aria-label="Filter by workflow status">
-        <option value="all">All statuses</option>
-        <option value="enabled">Enabled</option>
-        <option value="disabled">Disabled</option>
-      </select>
-      <output v-if="!loading && !loadFailed" class="muted catalog-count">{{ matching.length }} of {{ workflows.length }} workflows</output>
-    </div>
-
-    <div class="catalog panel" :class="{ collapsed: !catalog.expanded || !selected }">
-      <div v-show="catalog.expanded && selected" id="workflow-options" class="workflow-list" role="group" aria-label="Select a workflow">
-        <button v-for="workflow in matching" :key="workflow.name" type="button" class="workflow-option"
-                :aria-pressed="workflow.name === selected?.name" @click="catalog.workflow = workflow.name">
-          <strong>{{ workflowLabel(workflow.name) }}</strong>
-          <span class="catalog-meta">
-            <StatusPill :status="workflow.enabled ? 'enabled' : 'disabled'" />
-            {{ coverage(workflow) }}
-          </span>
-        </button>
-      </div>
+      </template>
+      <template #filters>
+        <select v-model="catalog.status" class="field" aria-label="Filter by workflow status">
+          <option value="all">All statuses</option>
+          <option value="enabled">Enabled</option>
+          <option value="disabled">Disabled</option>
+        </select>
+      </template>
+      <template #summary>
+        <output v-if="!loading && !loadFailed" class="muted catalog-meta">{{ matching.length }} of {{ workflows.length }} workflows</output>
+      </template>
+      <template #sidebar>
+        <div role="group" aria-label="Select a workflow">
+          <button v-for="workflow in matching" :key="workflow.name" type="button" class="workflow-option"
+                  :aria-pressed="workflow.name === selected?.name" @click="catalog.workflow = workflow.name">
+            <strong>{{ workflowLabel(workflow.name) }}</strong>
+            <span class="catalog-meta">
+              <StatusPill :status="workflow.enabled ? 'enabled' : 'disabled'" />
+              {{ coverage(workflow) }}
+            </span>
+          </button>
+        </div>
+      </template>
       <article v-if="selected" class="workflow-detail">
         <header class="detail-head">
           <div>
@@ -236,14 +235,14 @@ onMounted(load)
           <p v-else class="muted setup-note">Register a SAP system to start setup.</p>
         </section>
       </article>
-      <div v-else class="catalog-empty" role="status">
+      <div v-else class="panel catalog-empty" role="status">
         <p v-if="loading" class="muted">Loading workflows…</p>
         <template v-else-if="loadFailed">
           <p>Could not load workflows.</p><button class="btn" @click="load">Retry</button>
         </template>
         <p v-else class="muted">{{ workflows.length ? 'No workflows match your filters.' : 'No workflows are installed.' }}</p>
       </div>
-    </div>
+    </PageSplit>
 
     <dialog ref="stateDialog" class="panel state-dialog" aria-labelledby="workflow-state-title" @close="confirmation = undefined">
       <div>
@@ -278,21 +277,13 @@ onMounted(load)
 </template>
 
 <style scoped>
-.catalog-toolbar,.catalog-search,.detail-head,.detail-actions,.catalog-meta {
+.detail-head,.detail-actions,.catalog-meta {
   display:flex; align-items:center; gap:8px;
 }
-.catalog-toolbar,.detail-head,.detail-actions,.catalog-meta { flex-wrap:wrap }
-.catalog-toolbar { margin-bottom:16px }
-.catalog-search { flex:1 1 285px; max-width:460px; min-width:0 }
-.catalog-search .field { flex:1; width:100% }
-.catalog-search .btn { flex:none }
-.catalog-count { margin-inline-start:auto }
-.catalog { display:grid; grid-template-columns:minmax(210px, 32%) minmax(0,1fr); align-items:start }
-.catalog.collapsed { grid-template-columns:minmax(0,1fr) }
-.workflow-list { min-width:0; background:var(--sunken); border-right:1px solid var(--line); border-radius:6px 0 0 6px }
+.detail-head,.detail-actions,.catalog-meta { flex-wrap:wrap }
 .workflow-option {
   display:grid; justify-items:start; gap:5px; width:100%; padding:12px 15px; text-align:left;
-  border:0; border-bottom:1px solid var(--line); background:none; cursor:pointer;
+  border:0; border-bottom:1px solid var(--line); background:none; cursor:pointer; overflow-wrap:anywhere;
 }
 .workflow-option:last-child { border-bottom:0 }
 .workflow-option:hover { background:var(--panel) }
@@ -333,13 +324,6 @@ h2,h3,p { margin:0 }
 .state-dialog form { justify-content:flex-end }
 .state-dialog::backdrop { background:rgb(14 16 32 / .45) }
 @media (max-width:800px) {
-  .catalog { grid-template-columns:minmax(0,1fr) }
-  .workflow-list { display:flex; overflow:auto; border-right:0; border-bottom:1px solid var(--line); border-radius:6px 6px 0 0 }
-  .workflow-option { min-width:170px; width:38%; flex:none; border-bottom:0; border-right:1px solid var(--line) }
   .workflow-detail { padding:14px }
-}
-@media (max-width:480px) {
-  .catalog-search { flex-basis:100% }
-  .catalog-search .btn { padding-inline:8px }
 }
 </style>
