@@ -2,6 +2,7 @@
 write or job-scheduling function module. A pass proves existence and authorization, not that it works."""
 import fnmatch
 import json
+import re
 from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any, ClassVar
@@ -9,6 +10,7 @@ from typing import Any, ClassVar
 from pydantic import BaseModel
 
 from sage.sap.rfc import RfcError, SapRfc
+from sage.util import utcnow
 
 
 class CheckResult(BaseModel):
@@ -204,13 +206,46 @@ SCAN_FM = "ZFM_AUTH_REQ_LIST"        # custom RFC that lists the authorization c
 def _covers(values: list[tuple[str, str]], wanted: str) -> bool:
     """Does one authorization field of the account allow `wanted`? Field-level and optimistic: an
     authorization value counts if any of the account's authorizations of the object holds it."""
+    if "<" in wanted:
+        return any(von == "*" and bis in ("", "*") for von, bis in values)
     for von, bis in values:
-        if bis:
+        if bis and bis != von:
             if von <= wanted <= bis:
                 return True
-        elif fnmatch.fnmatchcase(wanted, von):
-            return True
+        else:
+            # SAP treats the first asterisk as the end of the prefix.
+            prefix, wildcard, _ = von.partition("*")
+            if wanted == von or (wildcard and wanted.startswith(prefix)):
+                return True
     return False
+
+
+async def _assigned_role_values(env: CheckEnv, objects: set[str]) -> dict[tuple[str, str], list[tuple[str, str]]]:
+    # These names are interpolated into RFC_READ_TABLE options. SAP role names may contain a colon.
+    safe_name = re.compile(r"[A-Za-z0-9_/.$#@:-]{1,40}")
+    user = env.rfc_user.strip().upper()
+    object_filter = " OR ".join(f"OBJECT = '{obj}'" for obj in sorted(objects) if safe_name.fullmatch(obj))
+    if not safe_name.fullmatch(user) or not object_filter:
+        return {}
+    try:
+        assignments = await env.rfc.read_table(env.system_id, "AGR_USERS", ["AGR_NAME", "FROM_DAT", "TO_DAT"],
+                                               f"UNAME = '{user}'")
+    except RfcError:
+        return {}
+
+    today = utcnow().strftime("%Y%m%d")
+    roles = {r["AGR_NAME"] for r in assignments.rows if safe_name.fullmatch(r["AGR_NAME"])
+             and (not r["FROM_DAT"] or r["FROM_DAT"] <= today) and r["TO_DAT"] >= today}
+    values: dict[tuple[str, str], list[tuple[str, str]]] = {}
+    for role in sorted(roles):
+        try:
+            grants = await env.rfc.read_table(env.system_id, "AGR_1251", ["OBJECT", "FIELD", "LOW", "HIGH"],
+                                             f"AGR_NAME = '{role}' AND DELETED = ' ' AND ( {object_filter} )")
+        except RfcError:
+            continue
+        for grant in grants.rows:
+            values.setdefault((grant["OBJECT"], grant["FIELD"]), []).append((grant["LOW"], grant["HIGH"]))
+    return values
 
 
 async def scan_function(rfc, system_id: int, fm: str, names: dict[str, str]) -> tuple[list[dict], list[str]]:
@@ -233,8 +268,9 @@ class AuthCoverage(Requirement):
 
     Needed values come from the declared requirements (S_RFC, S_TABU_NAM) plus a static scan of each
     function module with ZFM_AUTH_REQ_LIST. "missing" is reliable (the value is in none of the account's
-    authorizations); "granted" is optimistic because the account's values are read per field, not per
-    authorization. Unverified: SUSR_USER_AUTH_FOR_OBJ_GET remote-enabled and returning FIELD/VON/BIS.
+    authorizations); "granted" is optimistic because the comparison is per field. When the account
+    lookup fails, a matching value in an assigned role can show coverage, but cannot prove that the
+    generated authorization profile is current.
     """
     fms: tuple[str, ...] = ()
     static: tuple[Requirement, ...] = ()
@@ -279,17 +315,27 @@ class AuthCoverage(Requirement):
             return cache[obj]
 
         rows = []
+        role_values = None
         for (o, f, v), by in sorted(need.items()):
             if o == "S_TABU_NAM" and tables_ok:
                 status, note = "granted", "proved by the table read test"
-            elif "<" in v:
-                status, note = "review", "the value is decided at run time"
             else:
                 vals = await account(o)
+                assigned = []
                 if vals is None:
+                    if role_values is None:
+                        role_values = await _assigned_role_values(env, {obj for obj, _, _ in need})
+                    assigned = role_values.get((o, f), [])
+                if _covers(assigned, v):
+                    status, note = "granted", "matched in an assigned role"
+                elif vals is not None and _covers(vals.get(f, []), v):
+                    status, note = "granted", ""
+                elif "<" in v:
+                    status, note = "review", "the value is decided at run time"
+                elif vals is None:
                     status, note = "unknown", "the account's authorizations could not be read"
                 else:
-                    status, note = ("granted", "") if _covers(vals.get(f, []), v) else ("missing", "")
+                    status, note = "missing", ""
             rows.append({"object": o, "field": f, "value": v, "status": status, "source": ", ".join(sorted(by)), "note": note})
         rows += [{"object": "", "field": "", "value": u, "status": "review", "source": "", "note": "not followed by the scan"} for u in unresolved]
 

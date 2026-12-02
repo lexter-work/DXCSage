@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { get } from '../../api'
+import { get, post } from '../../api'
 import StatusPill from '../../components/StatusPill.vue'
 import { toast } from '../../toast'
 
@@ -12,27 +12,35 @@ type WfBlock = { workflow: string; rows: Row[] }
 type SysBlock = { system_id: number; label: string; sid: string; client?: string; rfc_user?: string; workflows: WfBlock[] }
 
 const loading = ref(true)
+const refreshing = ref(false)
 const systems = ref<SysBlock[]>([])
 
+async function load() {
+  const workflows = await get<any[]>('api/workflows')
+  const bySystem = new Map<number, SysBlock>()
+  const pairs = workflows.flatMap(wf => (wf.bindings ?? []).map((b: any) => ({ wf, b })))
+  const guides = await Promise.all(pairs.map(({ wf, b }) =>
+    get<any>(`api/workflows/${wf.name}/systems/${b.system_id}/guide`).catch(() => null)))
+  pairs.forEach(({ wf, b }, i) => {
+    const guide = guides[i]
+    const rows: Row[] = (guide?.auth_coverage?.rows ?? []).filter((r: any) => r.object)
+    if (!rows.length) return
+    let sys = bySystem.get(b.system_id)
+    if (!sys) bySystem.set(b.system_id, sys = { system_id: b.system_id, label: b.label, sid: b.sid, client: guide?.system?.client, rfc_user: guide?.system?.rfc_user, workflows: [] })
+    if (!sys.rfc_user) { sys.client = guide?.system?.client; sys.rfc_user = guide?.system?.rfc_user }
+    sys.workflows.push({ workflow: wf.name, rows })
+  })
+  systems.value = [...bySystem.values()].sort((a, b) => a.label.localeCompare(b.label))
+}
 onMounted(async () => {
-  try {
-    const workflows = await get<any[]>('api/workflows')
-    const bySystem = new Map<number, SysBlock>()
-    const pairs = workflows.flatMap(wf => (wf.bindings ?? []).map((b: any) => ({ wf, b })))
-    const guides = await Promise.all(pairs.map(({ wf, b }) =>
-      get<any>(`api/workflows/${wf.name}/systems/${b.system_id}/guide`).catch(() => null)))
-    pairs.forEach(({ wf, b }, i) => {
-      const guide = guides[i]
-      const rows: Row[] = (guide?.auth_coverage?.rows ?? []).filter((r: any) => r.object)
-      if (!rows.length) return
-      let sys = bySystem.get(b.system_id)
-      if (!sys) bySystem.set(b.system_id, sys = { system_id: b.system_id, label: b.label, sid: b.sid, client: guide?.system?.client, rfc_user: guide?.system?.rfc_user, workflows: [] })
-      if (!sys.rfc_user) { sys.client = guide?.system?.client; sys.rfc_user = guide?.system?.rfc_user }
-      sys.workflows.push({ workflow: wf.name, rows })
-    })
-    systems.value = [...bySystem.values()].sort((a, b) => a.label.localeCompare(b.label))
-  } catch (e) { toast(e) } finally { loading.value = false }
+  try { await load() } catch (e) { toast(e) } finally { loading.value = false }
 })
+async function refresh() {
+  refreshing.value = true
+  try { await post('api/health/recheck', { system_id: null }); await load(); toast('Re-checked') }
+  catch (e) { toast(e) }
+  finally { refreshing.value = false }
+}
 
 const isPriority = (r: Row) => r.field === 'RFC_NAME' && r.value === 'SUSR_USER_AUTH_FOR_OBJ_GET'
 const sorted = (rows: Row[]) => [...rows].sort((a, b) => Number(isPriority(b)) - Number(isPriority(a)) || ORDER[a.status] - ORDER[b.status] || a.object.localeCompare(b.object) || a.field.localeCompare(b.field))
@@ -69,7 +77,8 @@ const anyPending = computed(() => systems.value.some(s => s.workflows.some(w => 
 <template>
   <section class="page">
     <div class="head"><div><h1>Authorizations</h1><p>Every authorization value each workflow needs, per system, compared with that system's RFC user when its health check last ran.</p></div>
-      <button v-if="anyPending" class="btn primary sm" @click="copyAll">Copy request for every system</button></div>
+      <div style="display:flex;gap:8px"><button class="btn sm" :disabled="refreshing" @click="refresh"><span v-if="refreshing" class="spinner" />Refresh</button>
+      <button v-if="anyPending" class="btn primary sm" @click="copyAll">Copy request for every system</button></div></div>
     <p v-if="loading" class="muted">Loading…</p>
     <p v-else-if="!systems.length" class="muted">No system has a workflow set up with authorization data yet. Run a health check on a workflow's setup page first.</p>
     <template v-for="sys in systems" :key="sys.system_id">

@@ -67,6 +67,43 @@ async def test_granted_rows_pass_and_ranges_and_patterns_match(client, fake_rfc)
     assert ("S_X", "F3", "DUMMY") not in rows                                       # a DUMMY check needs nothing
 
 
+async def test_assigned_role_wildcards_cover_multiple_rfc_names_when_account_read_fails(client, fake_rfc):
+    prepare_ok(fake_rfc)
+    del fake_rfc.functions["SUSR_USER_AUTH_FOR_OBJ_GET"]
+    scan(fake_rfc, [("S_BTCH_JOB", "JOBGROUP", "*"), ("S_BTCH_JOB", "JOBGROUP", "<GROUP>"),
+                    ("S_BTCH_JOB", "JOBACTION", "RELE"), ("S_X", "NAME", "ABC")])
+    role = "ZS:DXC_DEMO_SAPALL_NOBASIS"
+    fake_rfc.lengths.update({
+        "AGR_USERS": {"AGR_NAME": 30, "FROM_DAT": 8, "TO_DAT": 8},
+        "AGR_1251": {"OBJECT": 10, "FIELD": 10, "LOW": 40, "HIGH": 40},
+    })
+    fake_rfc.tables["AGR_USERS"] = [
+        {"UNAME": "RFCU", "AGR_NAME": role, "FROM_DAT": "20000101", "TO_DAT": "99991231"},
+        {"UNAME": "RFCU", "AGR_NAME": "EXPIRED", "FROM_DAT": "20000101", "TO_DAT": "20001231"},
+        {"UNAME": "OTHER", "AGR_NAME": "UNASSIGNED", "FROM_DAT": "20000101", "TO_DAT": "99991231"},
+    ]
+    fake_rfc.tables["AGR_1251"] = [
+        {"AGR_NAME": name, "OBJECT": obj, "FIELD": field, "LOW": low, "DELETED": deleted}
+        for name, obj, field, low, deleted in [
+            (role, "S_RFC", "RFC_NAME", "*", ""), (role, "S_RFC", "RFC_TYPE", "FUNC", ""),
+            (role, "S_RFC", "ACTVT", "16", ""), (role, "S_BTCH_JOB", "JOBGROUP", "*", ""),
+            (role, "S_BTCH_JOB", "JOBACTION", "*", "X"), (role, "S_X", "NAME", "AB*", ""),
+            ("EXPIRED", "S_BTCH_JOB", "JOBACTION", "*", ""),
+            ("UNASSIGNED", "S_BTCH_JOB", "JOBACTION", "*", ""),
+        ]
+    ]
+    await login_admin(client)
+    assert (await client.post("/api/systems", json={**SYS, "client": "810"})).status_code == 200
+    rows = by_value(await coverage(client))
+    for name in ("ZFM_T", "ZFM_AUTH_REQ_LIST", "SUSR_USER_AUTH_FOR_OBJ_GET"):
+        row = rows[("S_RFC", "RFC_NAME", name)]
+        assert row["status"] == "granted" and row["note"] == "matched in an assigned role"
+    assert rows[("S_BTCH_JOB", "JOBGROUP", "*")]["status"] == "granted"
+    assert rows[("S_BTCH_JOB", "JOBGROUP", "<GROUP>")]["status"] == "granted"
+    assert rows[("S_BTCH_JOB", "JOBACTION", "RELE")]["status"] == "unknown"
+    assert rows[("S_X", "NAME", "ABC")]["status"] == "granted"
+
+
 async def test_run_time_values_unresolved_calls_and_unreadable_account_need_review(client, fake_rfc):
     prepare_ok(fake_rfc)
     scan(fake_rfc, [("S_USER_AGR", "ACT_GROUP", "<ROLE>")], unresolved=["CALL FUNCTION <LV_FM> (dynamic name)"])
