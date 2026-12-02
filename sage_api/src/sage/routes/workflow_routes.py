@@ -91,6 +91,12 @@ async def setup(name: str, system_id: int, body: Settings, request: Request, adm
     return {"ok": True}
 
 
+@router.post("/workflows/{name}/systems/{system_id}")
+async def start_setup(name: str, system_id: int, request: Request, admin: dict = Depends(admin_user)):
+    await _guard(_svc(request).setup.setup(name, system_id, {}, admin["username"], create_only=True))
+    return {"ok": True}
+
+
 @router.get("/workflows/{name}/systems/{system_id}/settings/{key}/options")
 async def setting_options(name: str, system_id: int, key: str, request: Request, admin: dict = Depends(admin_user)):
     """Valid values for a setting, read from the system. SAP errors come back in the body so the page can fall back to typing."""

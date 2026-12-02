@@ -22,7 +22,7 @@ class WorkflowSetupService:
             raise SetupError("unknown_workflow")
         return self._workflows[name]
 
-    async def setup(self, workflow, system_id, settings: dict, actor):
+    async def setup(self, workflow, system_id, settings: dict, actor, *, create_only=False):
         wf = self._wf(workflow)
         system = await self._systems.get(system_id)
         if not system or system["status"] != "active":
@@ -30,11 +30,17 @@ class WorkflowSetupService:
         allowed = {s.key for s in wf.binding_settings}
         clean = {k: v for k, v in settings.items() if k in allowed}
         now = iso(self._clock())
-        await self._db.execute(
-            "INSERT INTO workflow_systems(workflow,system_id,status,settings,created_at,updated_at) VALUES(?,?,'setup',?,?,?) "
-            "ON CONFLICT(workflow,system_id) DO UPDATE SET settings=excluded.settings, updated_at=excluded.updated_at, "
-            "status=CASE WHEN status='enabled' THEN 'enabled' ELSE 'setup' END",
-            (workflow, system_id, json.dumps(clean), now, now))
+        conflict = "DO NOTHING" if create_only else (
+            "DO UPDATE SET settings=excluded.settings, updated_at=excluded.updated_at, "
+            "status=CASE WHEN status='enabled' THEN 'enabled' ELSE 'setup' END"
+        )
+        async with self._db.tx() as tx:
+            changed = await tx.fetchone(
+                "INSERT INTO workflow_systems(workflow,system_id,status,settings,created_at,updated_at) VALUES(?,?,'setup',?,?,?) "
+                f"ON CONFLICT(workflow,system_id) {conflict} RETURNING id",
+                (workflow, system_id, json.dumps(clean), now, now))
+        if changed is None:
+            return
         await self._audit.write("workflow.setup", actor, detail={"workflow": workflow, "system_id": system_id, "settings": clean})
 
     async def enable(self, workflow, system_id, actor):

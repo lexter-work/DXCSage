@@ -87,6 +87,22 @@ async def test_setup_check_enable_flow(client, fake_rfc):
     assert wf["wf_a"]["bindings"][0]["status"] == "enabled" and wf["wf_b"]["bindings"] == []
 
 
+async def test_start_setup_preserves_existing_settings_and_status(client, fake_rfc, app):
+    prepare_ok(fake_rfc)
+    await mk_system(client)
+    path = "/api/workflows/wf_a/systems/1"
+    assert (await client.post(path)).status_code == 200
+    assert (await client.put(path, json={"settings": {"default_variant": "V1"}})).status_code == 200
+    assert (await client.post(f"{path}/disable")).status_code == 200
+    assert (await client.post(path)).status_code == 200
+    bindings = await app.state.services.setup.bindings("wf_a")
+    assert [(binding["status"], binding["settings"]) for binding in bindings] == [
+        ("disabled", {"default_variant": "V1"}),
+    ]
+    events = await app.state.services.db.fetchall("SELECT id FROM audit_log WHERE event='workflow.setup'")
+    assert len(events) == 2
+
+
 async def test_enable_refused_when_requirement_fails(client, fake_rfc):
     prepare_ok(fake_rfc)
     del fake_rfc.tables["T1"]                                         # TableReadable fails

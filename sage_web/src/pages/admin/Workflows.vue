@@ -9,7 +9,7 @@ const catalog = reactive({
 
 <script setup lang="ts">
 import { useRouter } from 'vue-router'
-import { get, put } from '../../api'
+import { get, post, put } from '../../api'
 import Drawer from '../../components/Drawer.vue'
 import Icon from '../../components/Icon.vue'
 import StatusPill from '../../components/StatusPill.vue'
@@ -17,7 +17,7 @@ import { toast } from '../../toast'
 import { workflowLabel } from '../../workflow-label'
 
 type System = { id: number; label: string; sid: string; status: string }
-type Binding = { system_id: number; label: string; sid: string; status: string; health: string }
+type Binding = { system_id: number; status: string; health: string }
 type Workflow = { name: string; description: string; enabled: boolean; durable: boolean; needs_system: boolean; bindings: Binding[] }
 type Rule = { events: string[]; mode: string }
 type NotificationData = { rules: (Rule & { group_id: number })[]; events: { key: string; label: string }[] }
@@ -26,8 +26,7 @@ type EmailGroup = { id: number; name: string; members: number }
 const router = useRouter()
 const workflows = ref<Workflow[]>([])
 const systems = ref<System[]>([])
-const pick = ref<Record<string, number>>({})
-const busy = ref<'state' | 'setup' | 'email' | 'notifications' | null>(null)
+const busy = ref<'state' | 'email' | 'notifications' | { workflow: string; systemId: number } | null>(null)
 const loading = ref(true)
 const loadFailed = ref(false)
 const confirmation = ref<Workflow>()
@@ -43,10 +42,11 @@ const matching = computed(() => {
   )
 })
 const selected = computed(() => matching.value.find(workflow => workflow.name === catalog.workflow) ?? matching.value[0])
-const availableSystems = computed(() => {
-  const boundIds = new Set(selected.value?.bindings.map(binding => binding.system_id))
-  return activeSystems.value.filter(system => !boundIds.has(system.id))
+const systemCards = computed(() => {
+  const bindings = new Map(selected.value?.bindings.map(binding => [binding.system_id, binding]))
+  return systems.value.map(system => ({ ...system, binding: bindings.get(system.id) }))
 })
+const healthLabels: Record<string, string> = { pass: 'Healthy', warn: 'Needs attention', fail: 'Failed' }
 
 function coverage(workflow: Workflow) {
   if (!workflow.needs_system) return 'No system required'
@@ -96,14 +96,15 @@ async function setState() {
   finally { busy.value = null }
 }
 
-async function setUp(workflow: Workflow) {
-  const id = pick.value[workflow.name]
-  if (busy.value || !availableSystems.value.some(system => system.id === id)) return
-  busy.value = 'setup'
-  catalog.workflow = workflow.name
+async function setUp(workflow: Workflow, system: System) {
+  if (busy.value || system.status !== 'active' || workflow.bindings.some(binding => binding.system_id === system.id)) return
+  busy.value = { workflow: workflow.name, systemId: system.id }
   try {
-    await put(`api/workflows/${encodeURIComponent(workflow.name)}/systems/${id}`, { settings: {} })
-    await router.push(guidePath(workflow, id))
+    await post(`api/workflows/${encodeURIComponent(workflow.name)}/systems/${system.id}`)
+    if (router.currentRoute.value.path === '/admin/workflows') {
+      catalog.workflow = workflow.name
+      await router.push(guidePath(workflow, system.id))
+    }
   }
   catch (e) { toast(e) }
   finally { busy.value = null }
@@ -204,38 +205,35 @@ onMounted(load)
             <span class="muted">{{ coverage(selected) }}</span>
           </div>
           <p v-if="!selected.needs_system" class="muted setup-note">This workflow is available to the model once enabled.</p>
-          <template v-else>
-            <div v-if="selected.bindings.length" class="tablewrap panel" tabindex="0" role="region" aria-label="Configured systems">
-              <table>
-                <thead><tr><th scope="col">System</th><th scope="col">Setup</th><th scope="col">Last health check</th><th scope="col" aria-label="Setup guide" /></tr></thead>
-                <tbody>
-                  <tr v-for="binding in selected.bindings" :key="binding.system_id">
-                    <td><strong>{{ binding.label }}</strong><span class="mono muted sid">{{ binding.sid }}</span></td>
-                    <td><StatusPill :status="binding.status" :label="binding.status === 'setup' ? 'Draft' : undefined" /></td>
-                    <td><StatusPill :status="binding.health" :label="binding.health === 'unknown' ? 'Not checked' : undefined" /></td>
-                    <td>
-                      <router-link class="btn sm" :to="guidePath(selected, binding.system_id)" @click="catalog.workflow = selected.name">
-                        Open setup guide
-                      </router-link>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-            <form v-if="availableSystems.length" class="setup-form" @submit.prevent="setUp(selected)">
-              <label class="lbl">
-                Add a system
-                <select v-model="pick[selected.name]" class="field">
-                  <option :value="undefined" disabled>Choose a system</option>
-                  <option v-for="system in availableSystems" :key="system.id" :value="system.id">{{ system.label }} ({{ system.sid }})</option>
-                </select>
-              </label>
-              <button class="btn primary" :disabled="!!busy || !availableSystems.some(system => system.id === pick[selected.name])">
-                <span v-if="busy === 'setup'" class="spinner" />Set up system
+          <ul v-else-if="systemCards.length" class="system-cards" aria-label="SAP systems" role="list">
+            <li v-for="system in systemCards" :key="system.id" class="system-card">
+              <header>
+                <h4>{{ system.label }}</h4>
+                <p class="muted system-id"><code class="mono">{{ system.sid }}</code><span v-if="system.status !== 'active'"> · Inactive</span></p>
+              </header>
+              <dl>
+                <div>
+                  <dt>Setup</dt>
+                  <dd><StatusPill :status="system.binding?.status" :label="system.binding?.status === 'setup' ? 'Draft' : undefined" /></dd>
+                </div>
+                <div>
+                  <dt>Health</dt>
+                  <dd><StatusPill :status="system.binding?.health === 'unknown' ? null : system.binding?.health"
+                                  :label="healthLabels[system.binding?.health ?? ''] ?? 'Not checked'" /></dd>
+                </div>
+              </dl>
+              <router-link v-if="system.binding" class="btn" :to="guidePath(selected, system.id)"
+                           :aria-label="`Open setup guide for ${system.label}`" @click="catalog.workflow = selected.name">
+                Open setup guide
+              </router-link>
+              <button v-else class="btn" type="button" :disabled="!!busy || system.status !== 'active'"
+                      :aria-label="`Setup system ${system.label}`" @click="setUp(selected, system)">
+                <span v-if="typeof busy === 'object' && busy?.systemId === system.id && busy.workflow === selected.name" class="spinner" />
+                Setup system
               </button>
-            </form>
-            <p v-else-if="!activeSystems.length" class="muted setup-note">Register or activate a system to start setup.</p>
-          </template>
+            </li>
+          </ul>
+          <p v-else class="muted setup-note">Register a SAP system to start setup.</p>
         </section>
       </article>
       <div v-else class="catalog-empty" role="status">
@@ -313,11 +311,21 @@ h2,h3,p { margin:0 }
 .system-setup .detail-head { margin-bottom:10px; align-items:center; font-size:12px }
 .system-setup h3 { font-size:15px }
 .setup-note { margin-top:6px }
-.setup-form { display:flex; flex-wrap:wrap; align-items:end; gap:8px; margin-top:14px }
-.setup-form :is(.lbl,.field) { min-width:0; max-width:100% }
-.sid { display:block; margin-top:3px }
-.tablewrap { max-width:100% }
-.tablewrap td:last-child { text-align:right }
+.system-cards {
+  display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,205px),1fr));
+  gap:10px; margin:0; padding:0; list-style:none;
+}
+.system-card {
+  display:grid; grid-template-rows:1fr auto auto; gap:12px; min-width:0;
+  padding:14px; border:1px solid var(--line); border-radius:6px; background:var(--panel);
+}
+.system-card h4 { margin:0; font-size:13px; line-height:1.35; overflow-wrap:anywhere }
+.system-id { margin-top:4px; font-size:12px }
+.system-card dl { display:grid; gap:7px; margin:0 }
+.system-card dl div { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:4px 8px }
+.system-card dt { color:var(--ink-2); font-size:12px }
+.system-card dd { margin:0 }
+.system-card .btn { justify-content:center }
 .catalog-empty { padding:18px }
 .catalog-empty .btn { margin-top:8px }
 .state-dialog { width:min(420px,calc(100% - 24px)); padding:18px; color:var(--ink) }
