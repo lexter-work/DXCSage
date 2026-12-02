@@ -2,6 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { get } from '../../api'
+import AbapSourceActions from '../../components/AbapSourceActions.vue'
 import Icon from '../../components/Icon.vue'
 import PageSplit from '../../components/PageSplit.vue'
 import { toast } from '../../toast'
@@ -85,7 +86,6 @@ onMounted(async () => {
 })
 
 const code = computed(() => doc.value?.parts ?? [])
-async function copy(text: string, what: string) { try { await navigator.clipboard.writeText(text); toast(`${what} copied`) } catch (e) { toast(e) } }
 function onKey(e: KeyboardEvent) {
   const i = TABS.findIndex(t => t[0] === tab.value), d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0
   if (!d) return
@@ -172,7 +172,10 @@ function onKey(e: KeyboardEvent) {
         <div v-show="tab === 'code'" id="pan-code" role="tabpanel" aria-labelledby="tab-code" class="object-body" tabindex="0">
           <p v-if="!code.length" class="muted">This object has no code. It is created empty.</p>
           <div v-for="p in code" :key="p.label" class="codepart">
-            <h3 class="code-head">{{ p.label }}<button class="btn sm" @click="copy(p.code, p.label)">Copy</button></h3>
+            <div class="code-head">
+              <h3>{{ p.label }}</h3>
+              <AbapSourceActions :text="p.code" :filename="`${doc.name}-${p.label.toLowerCase().replaceAll(' ', '-')}.abap`" />
+            </div>
             <p class="help code-target">Paste into: {{ p.where }}</p>
             <pre tabindex="0" :aria-label="p.label">{{ p.code }}</pre>
           </div>
@@ -237,7 +240,7 @@ select.field { max-width:100% }
 .interface-table td { white-space:normal; overflow-wrap:anywhere }
 .object-notes { margin:6px 0 0; padding-inline-start:18px; color:var(--ink-2); font-size:13px }
 .codepart + .codepart { margin-top:16px }
-.code-head { display:flex; justify-content:space-between; align-items:center; gap:8px }
+.code-head { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px }
 .code-target { margin:5px 0 6px }
 .codepart pre { margin:0; max-height:480px }
 .object-empty { padding:16px }
