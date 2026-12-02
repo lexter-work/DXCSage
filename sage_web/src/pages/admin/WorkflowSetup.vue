@@ -257,7 +257,7 @@ onMounted(() => load().catch(toast))
       </div>
     </div>
 
-    <Drawer :open="!!source" :title="source ? `ABAP source (${source.name})` : ''" mono @close="source = null">
+    <Drawer :open="!!source" :title="source ? `ABAP source (${source.name})` : ''" mono view-only @close="source = null">
       <pre>{{ source?.text }}</pre>
     </Drawer>
   </section>

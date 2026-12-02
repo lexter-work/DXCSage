@@ -23,7 +23,7 @@ onMounted(load)
       <template #tokens_out="{ row }">{{ row.tokens_out.toLocaleString() }}</template>
       <template #started_at="{ row }">{{ when(row.started_at) }}</template>
     </DataTable>
-    <Drawer :open="!!detail" :title="`Run ${detail?.run.id ?? ''}`" @close="detail = null">
+    <Drawer :open="!!detail" :title="`Run ${detail?.run.id ?? ''}`" view-only @close="detail = null">
       <template v-if="detail">
         <div v-if="detail.run.error" class="callout"><span><b>{{ detail.run.error }}</b></span></div>
         <div v-for="c in detail.tool_calls" :key="c.id" class="toolcard">
