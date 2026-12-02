@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { toast } from '../toast'
 
-const props = defineProps<{ text: string; filename: string }>()
+const props = defineProps<{ label: string; text: string; filename: string; pasteInto?: string }>()
 
 function copyFromTextArea() {
   // Clipboard API access is unavailable on plain HTTP outside localhost.
@@ -50,12 +50,26 @@ function downloadSource() {
 </script>
 
 <template>
-  <div class="source-actions">
-    <button type="button" class="btn sm" @click="copySource">Copy text</button>
-    <button type="button" class="btn sm" @click="downloadSource">Download</button>
+  <div class="source-panel">
+    <div class="source-header">
+      <h3 class="source-heading">{{ label }}</h3>
+      <div class="source-actions">
+        <button type="button" class="btn sm" @click="copySource">Copy text</button>
+        <button type="button" class="btn sm" @click="downloadSource">Download</button>
+      </div>
+    </div>
+    <p v-if="pasteInto" class="help source-target">Paste into: {{ pasteInto }}</p>
+    <pre tabindex="0" :aria-label="label">{{ text }}</pre>
   </div>
 </template>
 
 <style scoped>
+.source-panel { min-width:0 }
+.source-panel + .source-panel { margin-top:16px }
+.source-header { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px }
+h3.source-heading { margin:0; font-size:14px; font-weight:650 }
 .source-actions { display:flex; flex-wrap:wrap; gap:8px }
+.source-target { margin:5px 0 6px }
+.source-panel pre { margin:0; max-height:480px }
+.source-header + pre { margin-top:6px }
 </style>

@@ -2,7 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { get, post, put } from '../../api'
-import AbapSourceActions from '../../components/AbapSourceActions.vue'
+import AbapSourcePanel from '../../components/AbapSourcePanel.vue'
 import StatusPill from '../../components/StatusPill.vue'
 import Icon from '../../components/Icon.vue'
 import Drawer from '../../components/Drawer.vue'
@@ -259,10 +259,7 @@ onMounted(() => load().catch(toast))
     </div>
 
     <Drawer :open="!!source" :title="source ? `ABAP source (${source.name})` : ''" mono view-only @close="source = null">
-      <pre tabindex="0">{{ source?.text }}</pre>
-      <template #footer>
-        <AbapSourceActions v-if="source" :text="source.text" :filename="source.name" />
-      </template>
+      <AbapSourcePanel v-if="source" label="Source code" :text="source.text" :filename="source.name" />
     </Drawer>
   </section>
 </template>

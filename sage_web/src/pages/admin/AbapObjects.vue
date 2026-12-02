@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { get } from '../../api'
-import AbapSourceActions from '../../components/AbapSourceActions.vue'
+import AbapSourcePanel from '../../components/AbapSourcePanel.vue'
 import Icon from '../../components/Icon.vue'
 import PageSplit from '../../components/PageSplit.vue'
 import { toast } from '../../toast'
@@ -171,14 +171,8 @@ function onKey(e: KeyboardEvent) {
 
         <div v-show="tab === 'code'" id="pan-code" role="tabpanel" aria-labelledby="tab-code" class="object-body" tabindex="0">
           <p v-if="!code.length" class="muted">This object has no code. It is created empty.</p>
-          <div v-for="p in code" :key="p.label" class="codepart">
-            <div class="code-head">
-              <h3>{{ p.label }}</h3>
-              <AbapSourceActions :text="p.code" :filename="`${doc.name}-${p.label.toLowerCase().replaceAll(' ', '-')}.abap`" />
-            </div>
-            <p class="help code-target">Paste into: {{ p.where }}</p>
-            <pre tabindex="0" :aria-label="p.label">{{ p.code }}</pre>
-          </div>
+          <AbapSourcePanel v-for="p in code" :key="p.label" :label="p.label" :text="p.code" :paste-into="p.where"
+                           :filename="`${doc.name}-${p.label.toLowerCase().replaceAll(' ', '-')}.abap`" />
         </div>
       </article>
       <p v-else class="muted object-empty" role="status">
@@ -239,10 +233,6 @@ select.field { max-width:100% }
 .interface-table { margin-top:7px; border:1px solid var(--line); border-radius:4px }
 .interface-table td { white-space:normal; overflow-wrap:anywhere }
 .object-notes { margin:6px 0 0; padding-inline-start:18px; color:var(--ink-2); font-size:13px }
-.codepart + .codepart { margin-top:16px }
-.code-head { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px }
-.code-target { margin:5px 0 6px }
-.codepart pre { margin:0; max-height:480px }
 .object-empty { padding:16px }
 @container (max-width:460px) {
   .object-head,.object-body { padding:14px }
