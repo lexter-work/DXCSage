@@ -26,6 +26,7 @@ class Workflow(ABC):
     Input: ClassVar[type[BaseModel]]
     Output: ClassVar[type[BaseModel]]
     durable: ClassVar[bool] = False
+    slash_command: ClassVar[bool] = False
     tasks: ClassVar[tuple[type[Task], ...]] = ()
     extra_requirements: ClassVar[tuple[Requirement, ...]] = ()
     binding_settings: ClassVar[tuple[SettingSpec, ...]] = ()

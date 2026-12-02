@@ -56,6 +56,15 @@ async def list_workflows(request: Request, user: dict = Depends(current_user)):
     return out
 
 
+@router.get("/commands")
+async def list_commands(request: Request, user: dict = Depends(current_user)):
+    svc = _svc(request)
+    disabled = await svc.settings.get("workflows.disabled")
+    return [{"name": name, "description": cls.description, "needs_system": "system_name" in cls.Input.model_fields,
+             "input_fields": _fields(cls)}
+            for name, cls in svc.workflows.items() if cls.slash_command and name not in disabled]
+
+
 @router.put("/workflows/{name}/state")
 async def set_state(name: str, body: State, request: Request, admin: dict = Depends(admin_user)):
     svc = _svc(request)

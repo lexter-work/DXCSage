@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { del, get, patch, post } from '../api'
+import { BUILTIN_COMMANDS, commandSuggestions, parseCommand, type Command, type CommandSuggestion } from '../commands'
 import { applyEvent, buildItems, type Item, type Msg, type RunDetail, type ToolItem } from '../messages'
 import { layout, toggleThreads, setThreadsCollapsed } from '../layout'
 import ConfirmModal from '../components/ConfirmModal.vue'
@@ -14,6 +15,20 @@ const pname = (p: string) => PROVIDER_NAMES[p] ?? p
 const chats = ref<any[]>([]), current = ref<any | null>(null), items = ref<Item[]>([])
 const providers = ref<Record<string, string[]>>({}), provider = ref(''), model = ref('')
 const text = ref(''), activeRun = ref<number | null>(null), resumeAt = ref<string | null>(null)
+const commands = ref<Command[]>(BUILTIN_COMMANDS), messageInput = ref<HTMLTextAreaElement | null>(null), sending = ref(false)
+const commandIndex = ref(0), suggestionsDismissed = ref(false)
+const suggestions = computed(() => activeRun.value || sending.value || suggestionsDismissed.value ? [] : commandSuggestions(text.value, commands.value))
+watch(text, () => { commandIndex.value = 0; suggestionsDismissed.value = false }, { flush: 'sync' })
+const showEarlier = ref(false)
+const boundary = computed(() => {
+  for (let i = items.value.length - 1; i >= 0; i--) {
+    const item = items.value[i]
+    if (item.kind === 'context') return { index: i, id: item.id }
+  }
+  return null
+})
+watch(() => boundary.value?.id, () => { showEarlier.value = false })
+const visibleItems = computed(() => showEarlier.value || !boundary.value ? items.value : items.value.slice(boundary.value.index))
 const confirmDel = ref<any | null>(null), runInfo = ref<Record<number, RunDetail>>({})
 const thopen = ref(false), listEl = ref<HTMLElement | null>(null), openBtn = ref<HTMLElement | null>(null)
 const now = ref(Date.now())
@@ -119,16 +134,51 @@ async function onFiles(e: Event) {
 }
 const summary = (f: any) => (f.kind ? `${f.kind_title}: ${f.rows} row(s)` + (f.error_count ? `, ${f.error_count} row error(s)` : '') : 'layout not recognised')
 async function send() {
-  if (!current.value || !text.value.trim() || activeRun.value) return
-  const t = text.value; text.value = ''
-  const files = pending.value; pending.value = []
+  if (!current.value || !text.value.trim() || activeRun.value || sending.value) return
+  const chatId = current.value.id
+  const draft = text.value
+  const isCommand = draft.trimStart().startsWith('/')
+  const files = [...pending.value]
+  sending.value = true
   try {
-    const { run_id } = await post(`api/chats/${current.value.id}/runs`, { text: t, files: files.map(f => f.id) })
-    messages = await get(`api/chats/${current.value.id}/messages`)
+    const { run_id } = isCommand
+      ? await post(`api/chats/${chatId}/commands`, parseCommand(draft))
+      : await post(`api/chats/${chatId}/runs`, { text: draft, files: files.map(f => f.id) })
+    if (current.value?.id !== chatId) { await loadChats(); return }
+    text.value = ''
+    if (!isCommand) pending.value = pending.value.filter(f => !files.includes(f))
+    const updated = await get(`api/chats/${chatId}/messages`).catch(toast)
+    if (current.value?.id !== chatId) return
+    if (updated) messages = updated
     attach(run_id)
-  } catch (e) { text.value = t; pending.value = files; toast(e) }
+  } catch (e) { toast(e) } finally { sending.value = false }
 }
-function onKey(e: KeyboardEvent) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send() } }
+async function chooseCommand(suggestion: CommandSuggestion) {
+  text.value = suggestion.text
+  await nextTick()
+  const input = messageInput.value
+  input?.focus()
+  input?.setSelectionRange(text.value.length, text.value.length)
+}
+function onKey(e: KeyboardEvent) {
+  if (e.isComposing) return
+  const count = suggestions.value.length
+  if (count) {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault()
+      commandIndex.value = (commandIndex.value + (e.key === 'ArrowDown' ? 1 : count - 1)) % count
+      document.getElementById(`command-option-${commandIndex.value}`)?.scrollIntoView({ block: 'nearest' })
+      return
+    }
+    if ((e.key === 'Enter' || e.key === 'Tab') && !e.shiftKey) {
+      e.preventDefault()
+      chooseCommand(suggestions.value[commandIndex.value])
+      return
+    }
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); suggestionsDismissed.value = true; return }
+  }
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send() }
+}
 const cancelling = ref(false)
 async function cancel() {
   if (!activeRun.value) return
@@ -153,6 +203,7 @@ watch(busy, (b) => { if (b) startTick(); else clearInterval(tick) })
 
 onMounted(async () => {
   window.addEventListener('keydown', onEsc); small.addEventListener('change', onSmall)
+  get('api/commands').then(list => { commands.value = [...BUILTIN_COMMANDS, ...list] }).catch(toast)
   providers.value = await get('api/providers')
   provider.value = Object.keys(providers.value)[0] ?? ''
   model.value = providers.value[provider.value]?.[0] ?? ''
@@ -218,12 +269,18 @@ onBeforeUnmount(() => { closeStream(); clearInterval(tick); window.removeEventLi
       <div v-if="!Object.keys(providers).length" class="notice"><div class="callout"><span><b>No provider is configured.</b> An admin must set an API key under Settings.</span></div></div>
 
       <div v-if="current" class="msgs">
-        <template v-for="(it, i) in items" :key="i">
+        <button v-if="boundary && boundary.index > 0" type="button" class="btn sm context-toggle" :aria-expanded="showEarlier"
+                @click="showEarlier = !showEarlier">{{ showEarlier ? 'Hide earlier messages' : 'Show earlier messages' }}</button>
+        <template v-for="(it, i) in visibleItems" :key="i + (showEarlier ? 0 : boundary?.index ?? 0)">
           <div v-if="it.kind === 'user'" class="u">{{ it.text }}</div>
           <div v-else-if="it.kind === 'assistant'" class="a"><div class="by"><span class="mk"><i /></span>Sage</div><p>{{ it.text }}</p></div>
-          <article v-else class="run" aria-label="Workflow run">
+          <div v-else-if="it.kind === 'context'" class="callout context-notice">
+            <div><b>{{ it.command === 'clear' ? 'Chat context cleared' : 'Chat context compacted' }}</b>
+              <p v-if="it.summary">{{ it.summary }}</p></div>
+          </div>
+          <article v-else class="run" :class="{ 'command-run': it.command }" :aria-label="it.command ? 'Slash command run' : 'Workflow run'">
             <div class="runhead">
-              <span class="name">{{ it.name }}</span>
+              <span class="name">{{ it.command ? `/${it.name}` : it.name }}</span>
               <span v-if="it.system || it.input?.system_name" class="on">on <b>{{ it.system?.label ?? it.input.system_name }}</b><template v-if="it.system"> · {{ it.system.sid }} · client {{ it.system.client }}</template></span>
               <span class="sp" />
               <span v-if="it.status === 'waiting'" class="pill warn"><span class="pulse">Waiting</span></span>
@@ -233,7 +290,7 @@ onBeforeUnmount(() => { closeStream(); clearInterval(tick); window.removeEventLi
               <div><small>Started</small><b>{{ hm(it.startedAt ?? (it.runId != null ? runInfo[it.runId]?.run.started_at : undefined), true) }}</b></div>
               <div><small>Elapsed</small><b>{{ dur(it.startedAt ?? (it.runId != null ? runInfo[it.runId]?.run.started_at : undefined), it.status === 'running' || it.status === 'waiting' ? null : it.endedAt ?? (it.runId != null ? runInfo[it.runId]?.run.ended_at : null)) }}</b></div>
               <div><small>Steps</small><b>{{ it.steps.length }}</b></div>
-              <div><small>Tokens in / out</small><b>{{ tokens(it) }}</b></div>
+              <div v-if="!it.command"><small>Tokens in / out</small><b>{{ tokens(it) }}</b></div>
             </div>
             <ol v-if="it.steps.length" class="steps">
               <li v-for="s in it.steps" :key="s.seq" class="step" :class="{ done: s.status === 'ok', wait: s.status === 'waiting', run: s.status === 'running', err: s.status === 'error' }">
@@ -247,7 +304,7 @@ onBeforeUnmount(() => { closeStream(); clearInterval(tick); window.removeEventLi
             <p v-else-if="it.status === 'running'" class="d0 muted">Starting the workflow.</p>
             <div v-if="it.callId && (it.status === 'ok' || it.status === 'error')" class="rowx" style="padding:0 16px 10px"><a class="btn sm" :href="`api/tool-calls/${it.callId}/report.xlsx`" download>Download report (.xlsx)</a><span class="help">Input, result and status of this call.</span></div>
             <details class="io"><summary><Icon name="chev" />Input sent to the workflow</summary><pre>{{ JSON.stringify(it.input, null, 2) }}</pre></details>
-            <details v-if="it.output" class="io"><summary><Icon name="chev" />{{ it.isError ? 'Error returned to the model' : 'Result returned to the model' }}</summary><pre>{{ it.output }}</pre></details>
+            <details v-if="it.output" class="io" :open="it.command || undefined"><summary><Icon name="chev" />{{ it.command ? (it.isError ? 'Command error' : 'Command result') : (it.isError ? 'Error returned to the model' : 'Result returned to the model') }}</summary><pre>{{ it.output }}</pre></details>
           </article>
         </template>
       </div>
@@ -255,8 +312,17 @@ onBeforeUnmount(() => { closeStream(); clearInterval(tick); window.removeEventLi
 
       <div v-if="current" class="composer">
         <form class="box" @submit.prevent="send">
-          <textarea v-model="text" rows="2" aria-label="Message" :disabled="!!activeRun"
+          <textarea ref="messageInput" v-model="text" rows="2" aria-label="Message" :disabled="!!activeRun" :readonly="sending"
+                    aria-autocomplete="list" :aria-controls="suggestions.length ? 'command-suggestions' : undefined"
+                    :aria-activedescendant="suggestions.length ? `command-option-${commandIndex}` : undefined"
+                    @focus="suggestionsDismissed = false" @blur="suggestionsDismissed = true"
                     :placeholder="activeRun ? 'Message Sage. It can\'t take new requests while this run is active.' : 'Message Sage'" @keydown="onKey" />
+          <ul v-if="suggestions.length" id="command-suggestions" class="command-suggestions" role="listbox" aria-label="Slash command suggestions">
+            <li v-for="(suggestion, index) in suggestions" :id="`command-option-${index}`" :key="suggestion.label"
+                role="option" :aria-selected="index === commandIndex" @pointerdown.prevent @click="chooseCommand(suggestion)">
+              <b class="mono">{{ suggestion.label }}</b><small>{{ suggestion.detail }}</small>
+            </li>
+          </ul>
           <ul v-if="pending.length" class="attached" aria-label="Attached files">
             <li v-for="f in pending" :key="f.id"><span><b>{{ f.filename }}</b> <span class="help">{{ summary(f) }}</span>
               <span v-if="f.errors?.length" class="help bad block">{{ f.errors[0] }}</span></span>
@@ -267,7 +333,7 @@ onBeforeUnmount(() => { closeStream(); clearInterval(tick); window.removeEventLi
             <button type="button" class="btn sm" :disabled="!!activeRun || uploading" @click="fileInput?.click()"><span v-if="uploading" class="spinner" />Attach Excel</button>
             <details class="tpl"><summary class="btn sm ghost">Templates</summary>
               <div class="menu"><a v-for="t in templates" :key="t[0]" :href="`api/templates/${t[0]}.xlsx`" download>{{ t[1] }}</a></div></details>
-            <span class="sp" /><button class="btn primary sm" :disabled="!!activeRun || !text.trim()">Send</button></div>
+            <span class="sp" /><button class="btn primary sm" :disabled="!!activeRun || sending || !text.trim()">Send</button></div>
         </form>
         <div class="hint">Sage can only run workflows that an admin has set up and enabled on a system that passes its health check. For role changes you can attach an Excel file or just describe the changes in the message.</div>
       </div>

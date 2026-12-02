@@ -2,6 +2,7 @@ export interface Msg { id: number; run_id: number | null; role: 'user' | 'assist
 
 export interface CallDetail {
   id?: number; provider_call_id: string; workflow: string; status: string; started_at: string; ended_at: string | null
+  output?: string | null
   system: { label: string; sid: string; client: string } | null
   steps: { seq: number; kind: string; attempt: number; name: string; status: string; created_at: string }[]
 }
@@ -12,12 +13,14 @@ export interface RunDetail {
 
 export type StepStatus = 'running' | 'waiting' | 'ok' | 'error'
 export interface StepView { seq: number; task: string; status: StepStatus; attempts: number; at?: string; ms?: number }
-export type ToolStatus = 'running' | 'waiting' | 'ok' | 'error'
+export type ToolStatus = 'running' | 'waiting' | 'ok' | 'error' | 'cancelled'
 export type ToolItem = {
   kind: 'tool'; id: string; callId?: number; name: string; input: any; output?: string; isError?: boolean
+  command?: boolean
   status: ToolStatus; steps: StepView[]; runId?: number; system?: CallDetail['system']; startedAt?: string; endedAt?: string | null
 }
-export type Item = { kind: 'user'; text: string } | { kind: 'assistant'; text: string } | ToolItem
+export type Item = { kind: 'user'; text: string } | { kind: 'assistant'; text: string }
+  | { kind: 'context'; id: number; command: 'clear' | 'compact'; summary: string } | ToolItem
 
 const ms = (a?: string, b?: string) => (a && b ? Date.parse(b) - Date.parse(a) : undefined)
 
@@ -42,9 +45,11 @@ export function buildItems(messages: Msg[], hideRunId: number | null = null, inf
     for (const b of JSON.parse(m.content) as any[]) {
       if (b.type === 'text' && m.role === 'user') items.push({ kind: 'user', text: b.text })
       else if (b.type === 'text' && !hide) items.push({ kind: 'assistant', text: b.text })
-      else if (b.type === 'tool_use' && !hide) {
+      else if (b.type === 'context') items.push({ kind: 'context', id: m.id, command: b.command, summary: b.summary })
+      else if ((b.type === 'tool_use' && !hide) || (b.type === 'command' && !hideResult)) {
+        const detail = m.run_id != null ? info[m.run_id] : undefined
         const t: ToolItem = { kind: 'tool', id: b.id, name: b.name, input: b.input, status: 'running', steps: [], runId: m.run_id ?? undefined }
-        const call = m.run_id != null ? info[m.run_id]?.tool_calls.find(c => c.provider_call_id === b.id) : undefined
+        const call = detail?.tool_calls.find(c => c.provider_call_id === b.id)
         if (call) {
           t.callId = call.id; t.system = call.system; t.startedAt = call.started_at; t.endedAt = call.ended_at; t.steps = groupSteps(call.steps)
           if (call.status === 'waiting') {
@@ -52,6 +57,15 @@ export function buildItems(messages: Msg[], hideRunId: number | null = null, inf
             const polled = [...t.steps].reverse().find(s => s.attempts)
             if (polled) polled.status = 'waiting'
           }
+        }
+        if (b.type === 'command') {
+          t.command = true
+          if (call?.status === 'ok' || call?.status === 'error' || call?.status === 'cancelled') t.status = call.status
+          else if (detail?.run.status === 'failed') t.status = 'error'
+          else if (detail?.run.status === 'cancelled') t.status = 'cancelled'
+          t.isError = t.status === 'error'
+          t.output = call?.output ?? detail?.run.error ?? undefined
+          if (t.status === 'ok') for (const step of t.steps) step.status = 'ok'
         }
         tools.set(b.id, t); items.push(t)
       } else if (b.type === 'tool_result' && !hideResult) {
@@ -75,7 +89,7 @@ export function applyEvent(items: Item[], ev: { type: string; data: any; ts?: st
     if (last && last.kind === 'assistant') last.text += d.text
     else items.push({ kind: 'assistant', text: d.text })
   } else if (ev.type === 'tool_start') {
-    items.push({ kind: 'tool', id: `live-${items.length}`, name: d.workflow, input: d.input, status: 'running', steps: [], startedAt: ev.ts })
+    items.push({ kind: 'tool', id: `live-${items.length}`, name: d.workflow, input: d.input, command: d.command, status: 'running', steps: [], startedAt: ev.ts })
   } else if (ev.type === 'tool_step') {
     const t = open()
     if (!t) return

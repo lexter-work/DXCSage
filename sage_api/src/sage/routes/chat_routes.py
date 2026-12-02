@@ -7,6 +7,7 @@ from pydantic import BaseModel
 
 from sage.deps import current_user
 from sage.reports import build as build_report
+from sage.runtime.agent import BUILTIN_COMMANDS
 from sage.sap.excel_requests import KINDS, build_template
 from sage.uploads import UploadError
 from sage.util import iso
@@ -29,6 +30,11 @@ class ChatPatch(BaseModel):
 class Text(BaseModel):
     text: str
     files: list[str] = []
+
+
+class Command(BaseModel):
+    workflow: str
+    params: dict
 
 
 def _svc(request):
@@ -143,6 +149,25 @@ async def start_run(chat_id: int, body: Text, request: Request, user: dict = Dep
     return {"run_id": run_id}
 
 
+@router.post("/chats/{chat_id}/commands")
+async def start_command(chat_id: int, body: Command, request: Request, user: dict = Depends(current_user)):
+    svc = _svc(request)
+    try:
+        if body.workflow in BUILTIN_COMMANDS:
+            if body.params:
+                raise HTTPException(422, f"/{body.workflow} does not take parameters.")
+            run_id = await svc.agent.create_builtin_run(chat_id, user, body.workflow)
+        else:
+            run_id = await svc.agent.create_command_run(chat_id, user, body.workflow, body.params)
+    except LookupError as e:
+        raise HTTPException(404, "Unknown or unavailable slash command." if str(e) == "command" else "chat_not_found")
+    except RuntimeError as e:
+        raise HTTPException(409, str(e))
+    if not svc.manual_drive:
+        svc.agent.launch(run_id)
+    return {"run_id": run_id}
+
+
 async def _own_run(svc, run_id, user):
     run = await svc.db.fetchone("SELECT * FROM runs WHERE id=?", (run_id,))
     if not run or (run["user_id"] != user["id"] and user["role"] != "admin"):
@@ -152,11 +177,12 @@ async def _own_run(svc, run_id, user):
 
 @router.get("/runs/{run_id}")
 async def run_info(run_id: int, request: Request, user: dict = Depends(current_user)):
-    """Own-run summary for the chat: status, timing, tokens, and the steps of each workflow call (no inputs or outputs)."""
+    """Own-run summary for the chat, including workflow output for direct commands."""
     svc = _svc(request)
     run = await _own_run(svc, run_id, user)
+    output = ",output" if run["provider"] == "command" else ""
     calls = await svc.db.fetchall(
-        "SELECT id,provider_call_id,workflow,system_id,status,started_at,ended_at FROM tool_calls WHERE run_id=? ORDER BY id", (run_id,))
+        f"SELECT id,provider_call_id,workflow,system_id,status,started_at,ended_at{output} FROM tool_calls WHERE run_id=? ORDER BY id", (run_id,))
     for c in calls:
         c["steps"] = await svc.db.fetchall(
             "SELECT seq,kind,attempt,name,status,created_at FROM tool_steps WHERE tool_call_id=? AND kind IN ('task','poll') ORDER BY seq,attempt",

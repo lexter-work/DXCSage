@@ -30,6 +30,20 @@ describe('buildItems', () => {
   it('hides the active run but keeps its user text (it is rebuilt from events)', () => {
     expect(buildItems(history, 1).map(i => i.kind)).toEqual(['user'])
   })
+  it('marks command cards and restores their result from the stored call', () => {
+    const invocation = msg(5, 2, 'user', [{ type: 'command', id: 'cmd-2', name: 'check', input: {} }])
+    const detail: RunDetail = {
+      run: { id: 2, status: 'done', started_at: 'a', ended_at: 'b', resume_at: null, tokens_in: 0, tokens_out: 0, error: null },
+      tool_calls: [{ id: 3, provider_call_id: 'cmd-2', workflow: 'check', status: 'ok', output: '{"ok":true}',
+        started_at: 'a', ended_at: 'b', system: null, steps: [] }],
+    }
+    expect(buildItems([invocation], null, { 2: detail })).toMatchObject([
+      { kind: 'tool', command: true, status: 'ok', callId: 3, output: '{"ok":true}' },
+    ])
+    const live = buildItems([invocation], 2)
+    applyEvent(live, { type: 'tool_start', data: { workflow: 'check', input: {}, command: true } })
+    expect(live).toMatchObject([{ kind: 'tool', command: true, status: 'running' }])
+  })
   it('adds system, steps and the waiting state from run details', () => {
     const info: Record<number, RunDetail> = {
       1: {

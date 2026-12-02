@@ -6,6 +6,7 @@ from pydantic import BaseModel
 
 from sage.providers.base import Done, Provider, TextDelta, ToolUse
 from sage.tasks.base import Task
+from sage.util import parse_iso
 from sage.workflows.base import SystemInput, Workflow
 from tests.conftest import login_admin
 
@@ -22,6 +23,10 @@ class Polls(BaseModel):
     pass
 
 
+class SlowInput(SystemInput):
+    poll_limit: int = 3
+
+
 COUNT = {"polls": 0}
 
 
@@ -34,11 +39,12 @@ class PollTask(Task):
 
 
 class SlowWf(Workflow):
-    name, description, Input, Output, durable = "slow_wf", "waits for 3 polls", SystemInput, Out, True
+    name, description, Input, Output, durable = "slow_wf", "waits for 3 polls", SlowInput, Out, True
+    slash_command = True
     tasks = (PollTask,)
 
     async def run(self, ctx, data):
-        r = await ctx.wait(PollTask, Polls(), until=lambda o: o.n >= 3)
+        r = await ctx.wait(PollTask, Polls(), until=lambda o: o.n >= data.poll_limit)
         return Out(answer=f"done after {r.n}")
 
 
@@ -107,6 +113,95 @@ async def run_to_end(client, app, chat_id, text="go"):
 
 async def status(app, run_id):
     return (await app.state.services.db.fetchone("SELECT * FROM runs WHERE id=?", (run_id,)))
+
+
+async def test_commands_list_only_enabled_opt_in_workflows(client, app):
+    await login_admin(client)
+    response = await client.get("/api/commands")
+    assert response.status_code == 200
+    assert response.json() == [{"name": "slow_wf", "description": "waits for 3 polls", "needs_system": True,
+                                "input_fields": [{"name": "poll_limit", "required": False, "list": False, "label": "Poll Limit"}]}]
+    await app.state.services.settings.set("workflows.disabled", ["slow_wf"], "admin")
+    assert (await client.get("/api/commands")).json() == []
+
+
+@pytest.mark.parametrize("name", ["quick_wf", "unknown", "slow_wf"])
+async def test_command_rejects_unavailable_workflows(client, app, script, fake_rfc, name):
+    chat_id = await setup_world(client, app, fake_rfc)
+    svc = app.state.services
+    await svc.settings.set("workflows.disabled", ["slow_wf"], "admin")
+    user = await svc.db.fetchone("SELECT * FROM users WHERE username='admin'")
+    with pytest.raises(LookupError, match="command"):
+        await svc.agent.create_command_run(chat_id, user, name, {})
+    response = await client.post(f"/api/chats/{chat_id}/commands", json={"workflow": name, "params": {}})
+    assert response.status_code == 404
+    assert script.calls == []
+    assert await svc.db.fetchall("SELECT id FROM runs") == []
+
+
+async def test_command_waits_and_resumes_without_a_provider(client, app, script, fake_rfc, clock):
+    COUNT["polls"] = 0
+    chat_id = await setup_world(client, app, fake_rfc, workflows=("slow_wf",))
+    response = await client.post(f"/api/chats/{chat_id}/commands", json={"workflow": "slow_wf", "params": {"system_name": "TS3", "poll_limit": "2"}})
+    assert response.status_code == 200
+    run_id = response.json()["run_id"]
+    agent = app.state.services.agent
+    await agent.drive(run_id)
+    assert (await status(app, run_id))["status"] == "waiting"
+    assert (await client.post(f"/api/chats/{chat_id}/runs", json={"text": "go"})).status_code == 409
+    clock.t = parse_iso((await status(app, run_id))["resume_at"])
+    await agent.drive(run_id)
+    assert (await status(app, run_id))["status"] == "done"
+    detail = (await client.get(f"/api/runs/{run_id}")).json()
+    assert len(detail["tool_calls"]) == 1
+    assert json.loads(detail["tool_calls"][0]["output"]) == {"answer": "done after 2"}
+    assert script.calls == []
+    assert await agent._history(chat_id) == []
+
+
+async def test_clear_resets_context_without_a_model_and_preserves_transcript(client, app, script, fake_rfc):
+    chat_id = await setup_world(client, app, fake_rfc)
+    script.turns = [[TextDelta("previous reply"), Done()]]
+    await run_to_end(client, app, chat_id, "previous question")
+    response = await client.post(f"/api/chats/{chat_id}/commands", json={"workflow": "clear", "params": {}})
+    assert response.status_code == 200
+    agent = app.state.services.agent
+    await agent.drive(response.json()["run_id"])
+    assert len(script.calls) == 1
+    assert await agent._history(chat_id) == []
+    messages = (await client.get(f"/api/chats/{chat_id}/messages")).json()
+    assert "previous question" in messages[0]["content"]
+    assert json.loads(messages[-1]["content"])[0] == {"type": "context", "command": "clear", "summary": ""}
+
+
+async def test_compact_only_sends_summary_to_subsequent_model_turns(client, app, script, fake_rfc):
+    chat_id = await setup_world(client, app, fake_rfc)
+    script.turns = [[TextDelta("previous reply"), Done()], [TextDelta("short summary"), Done(13, 5)], [TextDelta("next"), Done()]]
+    await run_to_end(client, app, chat_id, "previous question")
+    response = await client.post(f"/api/chats/{chat_id}/commands", json={"workflow": "compact", "params": {}})
+    assert response.status_code == 200
+    run_id = response.json()["run_id"]
+    await app.state.services.agent.drive(run_id)
+    run = await status(app, run_id)
+    assert run["status"] == "done" and run["tokens_in"] == 13 and run["tokens_out"] == 5
+    assert script.calls[1][1] == []
+    await run_to_end(client, app, chat_id, "new question")
+    history = json.dumps(script.calls[2][0])
+    assert "short summary" in history and "new question" in history and "previous question" not in history
+
+
+async def test_empty_compaction_keeps_model_context(client, app, script, fake_rfc):
+    chat_id = await setup_world(client, app, fake_rfc)
+    script.turns = [[TextDelta("previous reply"), Done()], [Done(9, 0)]]
+    await run_to_end(client, app, chat_id, "previous question")
+    agent = app.state.services.agent
+    before = await agent._history(chat_id)
+    response = await client.post(f"/api/chats/{chat_id}/commands", json={"workflow": "compact", "params": {}})
+    assert response.status_code == 200
+    run_id = response.json()["run_id"]
+    await agent.drive(run_id)
+    assert (await status(app, run_id))["status"] == "failed"
+    assert await agent._history(chat_id) == before
 
 
 async def test_tool_call_loop_persists_and_counts(client, app, script, fake_rfc):
