@@ -312,7 +312,7 @@ h2,h3,p { margin:0 }
 .system-setup h3 { font-size:15px }
 .setup-note { margin-top:6px }
 .system-cards {
-  display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,205px),1fr));
+  display:grid; grid-template-columns:repeat(auto-fit,min(100%,205px)); grid-auto-rows:1fr;
   gap:10px; margin:0; padding:0; list-style:none;
 }
 .system-card {
