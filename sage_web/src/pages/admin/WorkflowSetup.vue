@@ -6,6 +6,7 @@ import StatusPill from '../../components/StatusPill.vue'
 import Icon from '../../components/Icon.vue'
 import Drawer from '../../components/Drawer.vue'
 import { toast } from '../../toast'
+import { workflowLabel } from '../../workflow-label'
 
 const source = ref<{ name: string; text: string } | null>(null)
 const busy = ref<string | null>(null)
@@ -19,12 +20,15 @@ const grouped = computed(() => GROUPS.map(([label, kinds]) => [label, (guide.val
 const total = computed(() => guide.value?.steps.length ?? 0)
 const passed = computed(() => (guide.value?.steps ?? []).filter((s: any) => s.status === 'pass').length)
 const checked = computed(() => (guide.value?.steps ?? []).some((s: any) => s.status))
-const firstBad = computed(() => (guide.value?.steps ?? []).find((s: any) => s.status && s.status !== 'pass'))
+const firstBad = computed(() => (guide.value?.steps ?? []).find((s: any) => ['fail', 'blocked'].includes(s.status)))
+const canEnable = computed(() => !!binding.value && (!total.value || checked.value) && !firstBad.value)
 const headline = computed(() => {
+  if (!binding.value) return 'Set up this workflow on the system before enabling it.'
+  if (!total.value) return binding.value.status === 'enabled' ? 'Enabled on this system.' : 'Ready to enable.'
   if (!checked.value) return 'Not checked yet. Run the health check to see what is missing.'
-  const n = `${passed.value} of ${total.value} checks pass.`
-  if (firstBad.value) return `${n} Fix ${firstBad.value.kind === 'auth_coverage' ? 'the missing authorizations' : firstBad.value.name || firstBad.value.key || firstBad.value.kind} to finish setup.`
-  return binding.value?.status === 'enabled' ? `${n} The workflow is enabled on this system.` : `${n} You can enable the workflow.`
+  const progress = `${passed.value} of ${total.value} checks passed.`
+  if (firstBad.value) return `${progress} Resolve the failed or blocked checks, then recheck.`
+  return `${progress} ${binding.value.status === 'enabled' ? 'Enabled on this system.' : 'Ready to enable.'}`
 })
 
 // Valid values read from the system for settings that support a lookup (for example the report variants).
@@ -41,6 +45,7 @@ const missing = (key: string) => !!values.value[key] && !!lookup(key) && !lookup
 
 // Custom ABAP objects have a fixed ID (abap_object_id). A system may name them differently; the ID stays the reference.
 const names = ref<Record<string, string>>({}), nameErr = ref<Record<string, string>>({}), savingNames = ref(false)
+const mutating = computed(() => !!busy.value || savingNames.value)
 const NAME_ERR: Record<string, string> = {
   bad_abap_name: 'Use letters, digits and underscores, starting with a letter (an optional /NAMESPACE/ prefix is allowed), up to 30 characters.',
   name_in_use: 'Another object on this system already has this name.',
@@ -48,42 +53,61 @@ const NAME_ERR: Record<string, string> = {
 }
 const dirtyObjects = computed(() => (guide.value?.abap_objects ?? []).filter((o: any) => (names.value[o.object_id] ?? '').trim().toUpperCase() !== o.name))
 async function saveNames() {
+  if (mutating.value) return
   nameErr.value = {}; savingNames.value = true
   const failed: Record<string, string> = {}
-  for (const o of dirtyObjects.value) {
-    try { await put(`api/systems/${systemId}/abap-names`, { object_id: o.object_id, name: names.value[o.object_id] }) }
-    catch (e: any) { nameErr.value[o.object_id] = NAME_ERR[e?.detail] ?? e?.detail ?? 'Could not save this name.'; failed[o.object_id] = names.value[o.object_id] }
+  const changes = dirtyObjects.value.map((object: any) => ({ id: object.object_id, name: names.value[object.object_id] }))
+  try {
+    for (const change of changes) {
+      try { await put(`api/systems/${systemId}/abap-names`, { object_id: change.id, name: change.name }) }
+      catch (e: any) {
+        nameErr.value[change.id] = NAME_ERR[e?.detail] ?? e?.detail ?? 'Could not save this name.'
+        failed[change.id] = change.name
+      }
+    }
+    await load()
+    Object.assign(names.value, failed)
+    if (!Object.keys(failed).length) toast('Names saved. Health was checked again with them.')
+  } catch (e) {
+    toast(e)
+  } finally {
+    savingNames.value = false
   }
-  savingNames.value = false
-  await load()
-  Object.assign(names.value, failed)                    // keep what the admin typed where saving failed
-  if (!Object.keys(failed).length) toast('Names saved. Health was checked again with them.')
 }
 
 async function load() {
-  guide.value = await get(`${base}/guide`)
+  const [details, workflows] = await Promise.all([get(`${base}/guide`), get<any[]>('api/workflows')])
+  guide.value = details
   names.value = Object.fromEntries(guide.value.abap_objects.map((o: any) => [o.object_id, o.name]))
-  wf.value = (await get<any[]>('api/workflows')).find(w => w.name === name)
-  binding.value = wf.value.bindings.find((b: any) => String(b.system_id) === systemId)
+  wf.value = workflows.find(w => w.name === name)
+  binding.value = wf.value?.bindings.find((b: any) => String(b.system_id) === systemId)
   values.value = { ...(binding.value?.settings ?? {}) }
-  for (const s of wf.value.settings) if (s.lookup && !opts.value[s.key]) loadOptions(s.key)
+  for (const s of wf.value?.settings ?? []) if (s.lookup && !opts.value[s.key]) void loadOptions(s.key)
 }
 async function saveSettings() {
+  if (mutating.value) return
   busy.value = 'settings'
   try { await put(base, { settings: values.value }); toast('Settings saved'); await load() }
   catch (e) { toast(e) } finally { busy.value = null }
 }
 async function check() {
+  if (mutating.value) return
   busy.value = 'check'
   try { await post(`${base}/check`); await load() }
   catch (e) { toast(e) } finally { busy.value = null }
 }
 async function enable() {
+  if (mutating.value || !canEnable.value) return
   busy.value = 'enable'
   try { await post(`${base}/enable`); toast('Enabled'); await load() }
-  catch (e) { toast(e) } finally { busy.value = null }
+  catch (e) {
+    toast(e)
+    // The enable endpoint runs a fresh check even when it rejects the request.
+    await load().catch(toast)
+  } finally { busy.value = null }
 }
 async function disable() {
+  if (mutating.value) return
   busy.value = 'disable'
   try { await post(`${base}/disable`); await load() } finally { busy.value = null }
 }
@@ -131,35 +155,55 @@ onMounted(() => load().catch(toast))
 </script>
 <template>
   <section v-if="guide" class="page">
-    <div class="crumb"><router-link to="/admin/workflows">Workflows</router-link><span>/</span><span class="mono">{{ guide.workflow }}</span><span>/</span><span>{{ guide.system.label }}</span></div>
-    <p class="bigline">{{ headline }}</p>
-    <div class="bar-prog" aria-hidden="true"><i :style="{ width: total ? (100 * passed / total) + '%' : '0%' }" /></div>
-    <span class="muted" style="font-size:12.5px">{{ guide.system.sid }} · client {{ guide.system.client }} · RFC user <span class="mono">{{ guide.system.rfc_user }}</span></span>
-    <div class="actbar">
-      <StatusPill :status="binding?.status" /><span class="muted" style="font-size:12.5px">health</span><StatusPill :status="binding?.health" :label="binding?.health === 'unknown' ? 'Not checked' : undefined" />
-      <span class="sp" />
-      <button class="btn" :disabled="busy==='check'" @click="check"><span v-if="busy==='check'" class="spinner" />Run health check</button>
-      <button class="btn" @click="copyMarkdown">Copy guide as Markdown</button>
-      <button v-if="binding?.status !== 'enabled'" class="btn primary" :disabled="busy==='enable'" @click="enable"><span v-if="busy==='enable'" class="spinner" />Enable</button>
-      <button v-else class="btn danger" :disabled="busy==='disable'" @click="disable"><span v-if="busy==='disable'" class="spinner" />Disable</button>
+    <div class="guide-toolbar">
+      <router-link class="back-link" to="/admin/workflows">← Back to workflows</router-link>
+      <div class="guide-actions">
+        <button class="btn" @click="copyMarkdown">Copy guide as Markdown</button>
+        <button class="btn" :class="{ primary: !canEnable }" :disabled="mutating" @click="check">
+          <span v-if="busy === 'check'" class="spinner" />Run health check
+        </button>
+        <button v-if="binding?.status !== 'enabled'" class="btn" :class="{ primary: canEnable }" :disabled="mutating || !canEnable" @click="enable">
+          <span v-if="busy === 'enable'" class="spinner" />Enable on this system
+        </button>
+        <button v-else class="btn danger" :disabled="mutating" @click="disable">
+          <span v-if="busy === 'disable'" class="spinner" />Disable on this system
+        </button>
+      </div>
     </div>
 
+    <section class="panel guide-overview" aria-label="Setup overview">
+      <div class="overview-head">
+        <div>
+          <h2>{{ workflowLabel(guide.workflow) }}</h2>
+          <p class="muted">{{ guide.system.label }} ({{ guide.system.sid }}) · Client {{ guide.system.client }} · RFC user <code class="mono">{{ guide.system.rfc_user }}</code></p>
+        </div>
+        <div class="overview-status">
+          <StatusPill :status="binding?.status" :label="binding?.status === 'setup' ? 'Draft' : undefined" />
+          <StatusPill :status="binding?.health" :label="!binding || binding.health === 'unknown' ? 'Not checked' : binding.health === 'pass' ? 'Healthy' : binding.health === 'warn' ? 'Needs attention' : undefined" />
+        </div>
+      </div>
+      <p class="guide-progress-copy" role="status">{{ headline }}</p>
+      <progress v-if="total" class="guide-progress" :value="passed" :max="total" aria-label="Prerequisite checks passed" />
+    </section>
+
     <div class="guide">
-      <div>
+      <section class="panel prerequisite-checks">
+        <h2>Prerequisite checks</h2>
+        <p v-if="!grouped.length" class="muted checks-empty">This workflow has no prerequisite checks.</p>
         <template v-for="[group, list] in grouped" :key="group">
-          <div class="sgroup">{{ group }}</div>
+          <h3 class="sgroup">{{ group }}</h3>
           <div v-for="(s, i) in list" :key="group + i" class="req" :class="s.status === 'pass' ? 'pass' : s.status === 'warn' ? 'warn' : s.status ? 'fail' : 'none'">
             <span class="mark"><Icon :name="s.status === 'pass' ? 'check' : s.status ? 'alert' : 'chev'" /></span>
-            <span class="t"><span v-if="s.key">{{ s.kind }}:</span> {{ s.name || s.key || s.kind }}</span>
-            <StatusPill :status="s.status" :label="s.status ? undefined : 'Not checked'" />
+            <strong class="t">{{ s.title || s.name || s.key || s.kind }}</strong>
+            <StatusPill :status="s.status" :label="!s.status ? 'Not checked' : s.status === 'pass' ? 'Passed' : s.status === 'warn' ? 'Needs attention' : undefined" />
             <span v-if="s.key && s.name !== s.key" class="x mono" style="font-size:12px">Object ID {{ s.key }}</span>
             <span class="x">{{ s.text }}</span>
             <span v-if="s.message" class="m">Last check: {{ s.message }}</span>
             <span v-if="s.source_text" class="x"><button class="btn sm" @click="source = { name: s.source, text: s.source_text }">ABAP source ({{ s.source }})</button></span>
-            <span v-if="s.kind === 'setting' && wf?.settings.length" class="x"><button class="btn sm" style="margin-top:6px" @click="($refs['set_' + s.key] as any)?.[0]?.focus()">Set {{ s.key.replace(/_/g, ' ') }}</button></span>
+            <span v-if="s.kind === 'setting' && s.key && wf?.settings.length" class="x"><button class="btn sm" style="margin-top:6px" :disabled="mutating" @click="($refs['set_' + s.key] as any)?.[0]?.focus()">Set {{ s.key.replace(/_/g, ' ') }}</button></span>
           </div>
         </template>
-      </div>
+      </section>
       <div class="gside">
         <div v-if="guide.abap_objects.length" class="sidecard"><h3>Object names on this system</h3>
           <form class="in" @submit.prevent="saveNames">
@@ -169,28 +213,28 @@ onMounted(() => load().catch(toast))
               <label :for="'an-' + o.object_id">{{ o.kind === 'function_group' ? 'Function group' : 'Function module' }} · ID <span class="mono">{{ o.object_id }}</span></label>
               <div class="rowx">
                 <input :id="'an-' + o.object_id" v-model="names[o.object_id]" class="field mono" style="flex:1;min-width:0" maxlength="30" autocapitalize="characters"
-                       spellcheck="false" autocomplete="off" :aria-invalid="!!nameErr[o.object_id]" :aria-describedby="nameErr[o.object_id] ? 'ane-' + o.object_id : undefined">
-                <button v-if="names[o.object_id] !== o.object_id" type="button" class="btn sm ghost" @click="names[o.object_id] = o.object_id">Use ID</button>
+                       spellcheck="false" autocomplete="off" :disabled="mutating" :aria-invalid="!!nameErr[o.object_id]" :aria-describedby="nameErr[o.object_id] ? 'ane-' + o.object_id : undefined">
+                <button v-if="names[o.object_id] !== o.object_id" type="button" class="btn sm ghost" :disabled="mutating" @click="names[o.object_id] = o.object_id">Use ID</button>
               </div>
               <span v-if="nameErr[o.object_id]" :id="'ane-' + o.object_id" class="help bad" role="alert">{{ nameErr[o.object_id] }}</span>
             </div>
-            <div><button class="btn sm" :disabled="!dirtyObjects.length || savingNames"><span v-if="savingNames" class="spinner" />Save names</button></div>
+            <div><button class="btn sm" :disabled="!dirtyObjects.length || mutating"><span v-if="savingNames" class="spinner" />Save names</button></div>
           </form></div>
-        <div v-if="wf?.settings.length" class="sidecard"><h3>Settings for this system</h3><div class="in">
+        <div v-if="wf?.settings.length" class="sidecard"><h3>Settings for this system</h3><form class="in" @submit.prevent="saveSettings">
           <label v-for="s in wf.settings" :key="s.key" class="lbl">{{ s.label }}
-            <select v-if="s.lookup && lookup(s.key) && !lookup(s.key).error" :ref="'set_' + s.key" v-model="values[s.key]" class="field mono" :disabled="lookup(s.key).loading">
+            <select v-if="s.lookup && lookup(s.key) && !lookup(s.key).error" :ref="'set_' + s.key" v-model="values[s.key]" class="field mono" :disabled="mutating || lookup(s.key).loading">
               <option value="">{{ lookup(s.key).loading ? 'Reading variants from SAP…' : lookup(s.key).list.length ? 'Choose a variant' : 'No variants found' }}</option>
               <option v-if="missing(s.key)" :value="values[s.key]">{{ values[s.key] }} (not found on this system)</option>
               <option v-for="o in lookup(s.key).list" :key="o" :value="o">{{ o }}</option>
             </select>
-            <input v-else :ref="'set_' + s.key" v-model="values[s.key]" class="field mono">
+            <input v-else :ref="'set_' + s.key" v-model="values[s.key]" class="field mono" :disabled="mutating">
             <span class="help">{{ s.description }}</span>
             <span v-if="s.lookup && lookup(s.key)?.error" class="help bad">Could not read the list from SAP ({{ lookup(s.key).error }}). Type the name instead.</span>
             <span v-else-if="s.lookup && lookup(s.key) && !lookup(s.key).loading && !lookup(s.key).list.length" class="help">No variant exists for RC_COLLECT_ANALYSIS_DATA on this system. Create one in SA38, then reload.</span>
             <span v-if="missing(s.key)" class="help bad">This variant is not on the system. The workflow will fail until it exists.</span>
-            <button v-if="s.lookup" type="button" class="btn sm" style="justify-self:start" :disabled="lookup(s.key)?.loading" @click="loadOptions(s.key)"><span v-if="lookup(s.key)?.loading" class="spinner" />Reload from SAP</button>
+            <button v-if="s.lookup" type="button" class="btn sm" style="justify-self:start" :disabled="mutating || lookup(s.key)?.loading" @click="loadOptions(s.key)"><span v-if="lookup(s.key)?.loading" class="spinner" />Reload from SAP</button>
           </label>
-          <div><button class="btn sm" :disabled="busy==='settings'" @click="saveSettings"><span v-if="busy==='settings'" class="spinner" />Save settings</button></div></div></div>
+          <div><button class="btn sm" :disabled="mutating"><span v-if="busy==='settings'" class="spinner" />Save settings</button></div></form></div>
         <div v-if="covValues.length" class="sidecard"><h3>Authorizations for the RFC user<span class="sp" />
             <button class="btn sm" :disabled="!needAction.length" @click="copyRequest">Copy request for security</button></h3>
           <div class="in" style="padding-bottom:0">
@@ -218,3 +262,36 @@ onMounted(() => load().catch(toast))
     </Drawer>
   </section>
 </template>
+
+<style scoped>
+.guide-toolbar,.guide-actions,.overview-head,.overview-status {
+  display:flex; align-items:center; flex-wrap:wrap; gap:8px;
+}
+.guide-toolbar,.overview-head { justify-content:space-between }
+.guide-toolbar { margin-bottom:14px }
+.back-link { color:var(--accent); font-weight:600; text-decoration:none }
+.back-link:hover { text-decoration:underline }
+.guide-overview { padding:16px 18px; margin-bottom:16px }
+.overview-head { align-items:flex-start }
+.overview-head h2 { margin:0 0 3px; font-size:20px; letter-spacing:-.025em; overflow-wrap:anywhere }
+.overview-head p,.guide-progress-copy { margin:0 }
+.guide-progress-copy { padding-top:12px }
+.guide-progress { display:block; width:100%; height:6px; margin-top:10px; accent-color:var(--accent) }
+.guide { gap:16px }
+.guide .gside { display:grid; gap:16px }
+.sidecard h3 { flex-wrap:wrap }
+.prerequisite-checks { min-width:0 }
+.prerequisite-checks h2 { margin:0; padding:13px 16px; font-size:15px }
+.checks-empty { margin:0; padding:0 16px 13px }
+.sgroup { margin:0; padding:8px 16px; border-top:1px solid var(--line); background:var(--sunken) }
+.req { padding:12px 16px; margin:0; border-radius:0; border-bottom:0 }
+.req .t { font-family:var(--sans); font-weight:600; overflow-wrap:anywhere }
+.req .x,.req .m { overflow-wrap:anywhere }
+@media (max-width:1000px) {
+  .guide .gside { position:static }
+}
+@media (max-width:480px) {
+  .guide-toolbar .btn { padding-inline:8px }
+  .req { column-gap:6px; padding-inline:10px }
+}
+</style>

@@ -1,45 +1,147 @@
+<script lang="ts">
+import { computed, onMounted, reactive, ref } from 'vue'
+
+// Keep the catalog view when navigating into a setup guide and back.
+const catalog = reactive({
+  search: '', status: 'all', workflow: '', expanded: true,
+})
+</script>
+
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { get, put } from '../../api'
 import Drawer from '../../components/Drawer.vue'
+import Icon from '../../components/Icon.vue'
 import StatusPill from '../../components/StatusPill.vue'
 import { toast } from '../../toast'
+import { workflowLabel } from '../../workflow-label'
+
+type System = { id: number; label: string; sid: string; status: string }
+type Binding = { system_id: number; label: string; sid: string; status: string; health: string }
+type Workflow = { name: string; description: string; enabled: boolean; durable: boolean; needs_system: boolean; bindings: Binding[] }
+type Rule = { events: string[]; mode: string }
+type NotificationData = { rules: (Rule & { group_id: number })[]; events: { key: string; label: string }[] }
+type EmailGroup = { id: number; name: string; members: number }
 
 const router = useRouter()
-const workflows = ref<any[]>([]), systems = ref<any[]>([]), pick = ref<Record<string, number>>({}), busy = ref<string | null>(null)
-async function load() { workflows.value = await get('api/workflows'); systems.value = (await get<any[]>('api/systems')).filter(s => s.status === 'active') }
-async function setState(w: any) {
-  busy.value = 'state-' + w.name
-  try { await put(`api/workflows/${w.name}/state`, { enabled: !w.enabled }); await load() }
-  catch (e) { toast(e) }
+const workflows = ref<Workflow[]>([])
+const systems = ref<System[]>([])
+const pick = ref<Record<string, number>>({})
+const busy = ref<'state' | 'setup' | 'email' | 'notifications' | null>(null)
+const loading = ref(true)
+const loadFailed = ref(false)
+const confirmation = ref<Workflow>()
+const stateDialog = ref<HTMLDialogElement>()
+
+const activeSystems = computed(() => systems.value.filter(system => system.status === 'active'))
+const activeIds = computed(() => new Set(activeSystems.value.map(system => system.id)))
+const matching = computed(() => {
+  const query = catalog.search.trim().toLowerCase()
+  return workflows.value.filter(workflow =>
+    (catalog.status === 'all' || workflow.enabled === (catalog.status === 'enabled')) &&
+    (!query || [workflowLabel(workflow.name), workflow.name, workflow.description].some(value => value.toLowerCase().includes(query))),
+  )
+})
+const selected = computed(() => matching.value.find(workflow => workflow.name === catalog.workflow) ?? matching.value[0])
+const availableSystems = computed(() => {
+  const boundIds = new Set(selected.value?.bindings.map(binding => binding.system_id))
+  return activeSystems.value.filter(system => !boundIds.has(system.id))
+})
+
+function coverage(workflow: Workflow) {
+  if (!workflow.needs_system) return 'No system required'
+  if (!workflow.bindings.length) return 'No systems set up'
+  const configured = workflow.bindings.filter(binding => activeIds.value.has(binding.system_id)).length
+  return activeSystems.value.length ? `${configured} of ${activeSystems.value.length} active systems` :
+    `${workflow.bindings.length} configured · none active`
+}
+
+function guidePath(workflow: Workflow, systemId: number) {
+  return `/admin/workflows/${encodeURIComponent(workflow.name)}/${systemId}`
+}
+
+async function load() {
+  loading.value = true
+  try {
+    const [installed, registered] = await Promise.all([
+      get<Workflow[]>('api/workflows'), get<System[]>('api/systems'),
+    ])
+    workflows.value = installed
+    systems.value = registered
+    loadFailed.value = false
+  } catch (e) {
+    loadFailed.value = true
+    toast(e)
+  } finally {
+    loading.value = false
+  }
+}
+
+function confirmState(workflow: Workflow) {
+  confirmation.value = workflow
+  stateDialog.value?.showModal()
+}
+
+async function setState() {
+  const workflow = confirmation.value
+  if (busy.value || !workflow) return
+  busy.value = 'state'
+  try {
+    const enabled = !workflow.enabled
+    await put(`api/workflows/${encodeURIComponent(workflow.name)}/state`, { enabled })
+    workflow.enabled = enabled
+    stateDialog.value?.close()
+    toast(enabled ? 'Workflow enabled' : 'Workflow disabled')
+  } catch (e) { toast(e) }
   finally { busy.value = null }
 }
-async function setUp(w: any) {
-  const id = pick.value[w.name]
-  if (!id) return toast('Choose a system first.')
-  busy.value = 'setup-' + w.name
-  try { await put(`api/workflows/${w.name}/systems/${id}`, { settings: {} }); router.push(`/admin/workflows/${w.name}/${id}`) }
+
+async function setUp(workflow: Workflow) {
+  const id = pick.value[workflow.name]
+  if (busy.value || !availableSystems.value.some(system => system.id === id)) return
+  busy.value = 'setup'
+  catalog.workflow = workflow.name
+  try {
+    await put(`api/workflows/${encodeURIComponent(workflow.name)}/systems/${id}`, { settings: {} })
+    await router.push(guidePath(workflow, id))
+  }
   catch (e) { toast(e) }
   finally { busy.value = null }
 }
 // Email notifications: which groups get an email on which state of the workflow.
-const nf = ref<any | null>(null), allGroups = ref<any[]>([])
-async function openNotif(w: any) {
+const nf = ref<{ name: string; events: NotificationData['events']; sel: Record<number, Rule> } | null>(null)
+const allGroups = ref<EmailGroup[]>([])
+async function openNotif(workflow: Workflow) {
+  if (busy.value) return
+  busy.value = 'notifications'
   try {
-    const r = await get(`api/workflows/${w.name}/notifications`)
-    allGroups.value = await get('api/email/groups')
-    const sel: Record<number, { events: string[]; mode: string }> = {}
+    const [r, groups] = await Promise.all([
+      get<NotificationData>(`api/workflows/${encodeURIComponent(workflow.name)}/notifications`),
+      get<EmailGroup[]>('api/email/groups'),
+    ])
+    allGroups.value = groups
+    const sel: Record<number, Rule> = {}
     for (const x of r.rules) sel[x.group_id] = { events: [...x.events], mode: x.mode }
-    nf.value = { name: w.name, events: r.events, sel }
+    nf.value = { name: workflow.name, events: r.events, sel }
   } catch (e) { toast(e) }
+  finally { busy.value = null }
 }
-function toggleGroup(gid: number) { const s = nf.value.sel; if (s[gid]) delete s[gid]; else s[gid] = { events: ['completed', 'failed'], mode: 'instant' } }
-function toggleEvent(gid: number, key: string) { const a: string[] = nf.value.sel[gid].events; const i = a.indexOf(key); if (i < 0) a.push(key); else a.splice(i, 1) }
+function toggleGroup(gid: number) {
+  const rules = nf.value?.sel
+  if (!rules) return
+  if (rules[gid]) delete rules[gid]
+  else rules[gid] = { events: ['completed', 'failed'], mode: 'instant' }
+}
+function toggleEvent(gid: number, key: string) {
+  const rule = nf.value?.sel[gid]
+  if (rule) rule.events = rule.events.includes(key) ? rule.events.filter(event => event !== key) : [...rule.events, key]
+}
 async function saveNotif() {
-  busy.value = 'notif'
-  const rules = Object.entries(nf.value.sel as Record<string, { events: string[]; mode: string }>).map(([g, v]) => ({ group_id: Number(g), events: v.events, mode: v.mode }))
-  try { await put(`api/workflows/${nf.value.name}/notifications`, { rules }); toast('Email notifications saved'); nf.value = null }
+  const notification = nf.value
+  if (!notification || busy.value) return
+  busy.value = 'email'
+  const rules = Object.entries(notification.sel).map(([groupId, rule]) => ({ group_id: Number(groupId), ...rule }))
+  try { await put(`api/workflows/${encodeURIComponent(notification.name)}/notifications`, { rules }); toast('Email notifications saved'); nf.value = null }
   catch (e) { toast(e) }
   finally { busy.value = null }
 }
@@ -47,36 +149,118 @@ onMounted(load)
 </script>
 <template>
   <section class="page">
-    <div v-for="w in workflows" :key="w.name" class="wf">
-      <div>
-        <h2>{{ w.name }}</h2>
-        <div class="tags"><StatusPill :status="w.enabled ? 'enabled' : 'disabled'" /><span v-if="w.durable" class="pill off">Long-running</span></div>
-        <p class="desc">{{ w.description }}</p>
-        <div class="rowx"><button class="btn sm" :class="{ primary: !w.enabled }" :disabled="busy==='state-'+w.name" @click="setState(w)"><span v-if="busy==='state-'+w.name" class="spinner" />{{ w.enabled ? 'Disable workflow' : 'Enable workflow' }}</button>
-          <button class="btn sm ghost" @click="openNotif(w)">Email notifications</button></div>
+    <div class="catalog-toolbar">
+      <div class="catalog-search">
+        <button class="btn" type="button" aria-controls="workflow-options" :aria-expanded="catalog.expanded"
+                @click="catalog.expanded = !catalog.expanded">
+          <Icon :name="catalog.expanded ? 'collapse' : 'expand'" />
+          {{ catalog.expanded ? 'Hide workflow list' : 'Show workflow list' }}
+        </button>
+        <input v-model="catalog.search" class="field" type="search" aria-label="Search workflows" placeholder="Search workflows">
       </div>
-      <div v-if="!w.needs_system"><div class="panel"><div class="muted" style="padding:18px">This workflow needs no system and no setup. It is available to the model once it is enabled.</div></div></div>
-      <div v-else>
-        <div v-if="w.bindings.length" class="panel tablewrap"><table>
-          <thead><tr><th>System</th><th>Setup</th><th>Last health check</th><th /></tr></thead>
-          <tbody>
-            <tr v-for="b in w.bindings" :key="b.system_id">
-              <td class="mono">{{ b.label }} ({{ b.sid }})</td><td><StatusPill :status="b.status" /></td>
-              <td><StatusPill :status="b.health" :label="b.health === 'unknown' ? 'Not checked' : undefined" /></td>
-              <td><router-link class="btn sm" :to="`/admin/workflows/${w.name}/${b.system_id}`">Open setup guide</router-link></td>
-            </tr>
-          </tbody></table></div>
-        <div v-else class="panel"><div class="muted" style="padding:18px">Not set up on any system.</div></div>
-        <div class="setup">
-          <select v-model="pick[w.name]" class="field" :aria-label="`System for ${w.name}`"><option :value="undefined" disabled>Choose a system</option>
-            <option v-for="s in systems" :key="s.id" :value="s.id">{{ s.label }} ({{ s.sid }})</option></select>
-          <button class="btn primary" :disabled="busy==='setup-'+w.name" @click="setUp(w)"><span v-if="busy==='setup-'+w.name" class="spinner" />Set up on this system</button>
+      <select v-model="catalog.status" class="field" aria-label="Filter by workflow status">
+        <option value="all">All statuses</option>
+        <option value="enabled">Enabled</option>
+        <option value="disabled">Disabled</option>
+      </select>
+      <output v-if="!loading && !loadFailed" class="muted catalog-count">{{ matching.length }} of {{ workflows.length }} workflows</output>
+    </div>
+
+    <div class="catalog panel" :class="{ collapsed: !catalog.expanded || !selected }">
+      <div v-show="catalog.expanded && selected" id="workflow-options" class="workflow-list" role="group" aria-label="Select a workflow">
+        <button v-for="workflow in matching" :key="workflow.name" type="button" class="workflow-option"
+                :aria-pressed="workflow.name === selected?.name" @click="catalog.workflow = workflow.name">
+          <strong>{{ workflowLabel(workflow.name) }}</strong>
+          <span class="catalog-meta">
+            <StatusPill :status="workflow.enabled ? 'enabled' : 'disabled'" />
+            {{ coverage(workflow) }}
+          </span>
+        </button>
+      </div>
+      <article v-if="selected" class="workflow-detail">
+        <header class="detail-head">
+          <div>
+            <h2>{{ workflowLabel(selected.name) }}</h2>
+            <code class="mono muted">{{ selected.name }}</code>
+          </div>
+          <div class="catalog-meta">
+            <StatusPill :status="selected.enabled ? 'enabled' : 'disabled'" />
+            <span v-if="selected.durable" class="pill off">Long-running</span>
+          </div>
+        </header>
+        <p class="description muted">{{ selected.description }}</p>
+        <div class="detail-actions">
+          <button class="btn" :disabled="!!busy" @click="openNotif(selected)">
+            <span v-if="busy === 'notifications'" class="spinner" />Email notifications
+          </button>
+          <button class="btn" :class="{ primary: !selected.enabled }" :disabled="!!busy" @click="confirmState(selected)">
+            {{ selected.enabled ? 'Disable workflow' : 'Enable workflow' }}
+          </button>
         </div>
+
+        <section class="system-setup" aria-label="System setup">
+          <div class="detail-head">
+            <h3>System setup</h3>
+            <span class="muted">{{ coverage(selected) }}</span>
+          </div>
+          <p v-if="!selected.needs_system" class="muted setup-note">This workflow is available to the model once enabled.</p>
+          <template v-else>
+            <div v-if="selected.bindings.length" class="tablewrap panel" tabindex="0" role="region" aria-label="Configured systems">
+              <table>
+                <thead><tr><th scope="col">System</th><th scope="col">Setup</th><th scope="col">Last health check</th><th scope="col" aria-label="Setup guide" /></tr></thead>
+                <tbody>
+                  <tr v-for="binding in selected.bindings" :key="binding.system_id">
+                    <td><strong>{{ binding.label }}</strong><span class="mono muted sid">{{ binding.sid }}</span></td>
+                    <td><StatusPill :status="binding.status" :label="binding.status === 'setup' ? 'Draft' : undefined" /></td>
+                    <td><StatusPill :status="binding.health" :label="binding.health === 'unknown' ? 'Not checked' : undefined" /></td>
+                    <td>
+                      <router-link class="btn sm" :to="guidePath(selected, binding.system_id)" @click="catalog.workflow = selected.name">
+                        Open setup guide
+                      </router-link>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <form v-if="availableSystems.length" class="setup-form" @submit.prevent="setUp(selected)">
+              <label class="lbl">
+                Add a system
+                <select v-model="pick[selected.name]" class="field">
+                  <option :value="undefined" disabled>Choose a system</option>
+                  <option v-for="system in availableSystems" :key="system.id" :value="system.id">{{ system.label }} ({{ system.sid }})</option>
+                </select>
+              </label>
+              <button class="btn primary" :disabled="!!busy || !availableSystems.some(system => system.id === pick[selected.name])">
+                <span v-if="busy === 'setup'" class="spinner" />Set up system
+              </button>
+            </form>
+            <p v-else-if="!activeSystems.length" class="muted setup-note">Register or activate a system to start setup.</p>
+          </template>
+        </section>
+      </article>
+      <div v-else class="catalog-empty" role="status">
+        <p v-if="loading" class="muted">Loading workflows…</p>
+        <template v-else-if="loadFailed">
+          <p>Could not load workflows.</p><button class="btn" @click="load">Retry</button>
+        </template>
+        <p v-else class="muted">{{ workflows.length ? 'No workflows match your filters.' : 'No workflows are installed.' }}</p>
       </div>
     </div>
-    <p v-if="!workflows.length" class="muted">No workflows are installed.</p>
 
-    <Drawer :open="!!nf" :title="nf ? `Email notifications: ${nf.name}` : ''" mono @close="nf = null">
+    <dialog ref="stateDialog" class="panel state-dialog" aria-labelledby="workflow-state-title" @close="confirmation = undefined">
+      <div>
+        <h2 id="workflow-state-title">{{ confirmation?.enabled ? 'Disable workflow?' : 'Enable workflow?' }}</h2>
+        <p v-if="confirmation" class="muted">{{ confirmation.enabled ? 'Disable' : 'Enable' }} <strong>{{ workflowLabel(confirmation.name) }}</strong> for Sage.</p>
+      </div>
+      <form class="detail-actions" @submit.prevent="setState">
+        <button type="button" class="btn" autofocus @click="stateDialog?.close()">Cancel</button>
+        <button class="btn primary" :disabled="!!busy">
+          <span v-if="busy === 'state'" class="spinner" />{{ confirmation?.enabled ? 'Disable workflow' : 'Enable workflow' }}
+        </button>
+      </form>
+    </dialog>
+
+    <Drawer :open="!!nf" :title="nf ? `Email notifications · ${workflowLabel(nf.name)}` : ''" @close="nf = null">
       <template v-if="nf">
         <div class="callout info"><span>Tag the groups that get an email when this workflow changes state, and choose which states. Groups are made on the <router-link to="/admin/email">Email groups</router-link> page. Emails state the system, who asked and the state, never results.</span></div>
         <p v-if="!allGroups.length" class="muted">No email group exists yet.</p>
@@ -90,7 +274,64 @@ onMounted(load)
           </div>
         </div>
       </template>
-      <template #footer><button class="btn" @click="nf = null">Cancel</button><button class="btn primary" :disabled="busy==='notif'" @click="saveNotif"><span v-if="busy==='notif'" class="spinner" />Save</button></template>
+      <template #footer><button class="btn" @click="nf = null">Cancel</button><button class="btn primary" :disabled="!!busy" @click="saveNotif"><span v-if="busy==='email'" class="spinner" />Save</button></template>
     </Drawer>
   </section>
 </template>
+
+<style scoped>
+.catalog-toolbar,.catalog-search,.detail-head,.detail-actions,.catalog-meta {
+  display:flex; align-items:center; gap:8px;
+}
+.catalog-toolbar,.detail-head,.detail-actions,.catalog-meta { flex-wrap:wrap }
+.catalog-toolbar { margin-bottom:16px }
+.catalog-search { flex:1 1 285px; max-width:460px; min-width:0 }
+.catalog-search .field { flex:1; width:100% }
+.catalog-search .btn { flex:none }
+.catalog-count { margin-inline-start:auto }
+.catalog { display:grid; grid-template-columns:minmax(210px, 32%) minmax(0,1fr); align-items:start }
+.catalog.collapsed { grid-template-columns:minmax(0,1fr) }
+.workflow-list { min-width:0; background:var(--sunken); border-right:1px solid var(--line); border-radius:6px 0 0 6px }
+.workflow-option {
+  display:grid; justify-items:start; gap:5px; width:100%; padding:12px 15px; text-align:left;
+  border:0; border-bottom:1px solid var(--line); background:none; cursor:pointer;
+}
+.workflow-option:last-child { border-bottom:0 }
+.workflow-option:hover { background:var(--panel) }
+.workflow-option:focus-visible { outline-offset:-3px }
+.workflow-option[aria-pressed=true] { background:color-mix(in srgb, var(--accent) 10%, var(--panel)); box-shadow:inset 3px 0 var(--accent) }
+.workflow-option[aria-pressed=true] strong { color:var(--accent) }
+.catalog-meta { color:var(--ink-2); font-size:12px }
+.workflow-detail { padding:20px; min-width:0 }
+.detail-head { justify-content:space-between; align-items:flex-start }
+h2,h3,p { margin:0 }
+.workflow-detail h2 { font-size:22px; letter-spacing:-.025em; line-height:1.25; overflow-wrap:anywhere }
+.workflow-detail code { overflow-wrap:anywhere }
+.description { margin-top:12px; max-width:72ch }
+.detail-actions { margin-top:14px }
+.system-setup { margin-top:22px; padding-top:16px; border-top:1px solid var(--line) }
+.system-setup .detail-head { margin-bottom:10px; align-items:center; font-size:12px }
+.system-setup h3 { font-size:15px }
+.setup-note { margin-top:6px }
+.setup-form { display:flex; flex-wrap:wrap; align-items:end; gap:8px; margin-top:14px }
+.setup-form :is(.lbl,.field) { min-width:0; max-width:100% }
+.sid { display:block; margin-top:3px }
+.tablewrap { max-width:100% }
+.tablewrap td:last-child { text-align:right }
+.catalog-empty { padding:18px }
+.catalog-empty .btn { margin-top:8px }
+.state-dialog { width:min(420px,calc(100% - 24px)); padding:18px; color:var(--ink) }
+.state-dialog h2 { font-size:18px; margin-bottom:6px }
+.state-dialog form { justify-content:flex-end }
+.state-dialog::backdrop { background:rgb(14 16 32 / .45) }
+@media (max-width:800px) {
+  .catalog { grid-template-columns:minmax(0,1fr) }
+  .workflow-list { display:flex; overflow:auto; border-right:0; border-bottom:1px solid var(--line); border-radius:6px 6px 0 0 }
+  .workflow-option { min-width:170px; width:38%; flex:none; border-bottom:0; border-right:1px solid var(--line) }
+  .workflow-detail { padding:14px }
+}
+@media (max-width:480px) {
+  .catalog-search { flex-basis:100% }
+  .catalog-search .btn { padding-inline:8px }
+}
+</style>
