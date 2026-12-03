@@ -27,7 +27,8 @@ echo   O  Open the app in the browser
 echo   0  Exit
 echo ------------------------------------------
 set "c="
-set /p "c=Choose: "
+set /p "c=Choose [Enter starts both]: "
+if not defined c goto start_both
 if "%c%"=="1" goto start_both
 if "%c%"=="2" goto stop_both
 if "%c%"=="3" goto restart_both
@@ -180,7 +181,7 @@ if not exist "%~dp0sage_api\.venv" (
   pushd "%~dp0sage_api" & call uv sync & popd
 )
 call :ensure_pyrfc
-start "" /b /d "%~dp0sage_api" cmd /c uv run uvicorn sage.app:create_app --factory --host 127.0.0.1 --port %API_PORT% >>"%~dp0sage_api\api.log" 2>&1
+start "" /b /d "%~dp0sage_api" cmd /c uv run uvicorn sage.app:create_app --factory --host 127.0.0.1 --port %API_PORT% <nul >>"%~dp0sage_api\api.log" 2>&1
 echo API starting on http://localhost:%API_PORT% (log: sage_api\api.log).
 exit /b 0
 
@@ -192,7 +193,7 @@ if not exist "%~dp0sage_web\node_modules" (
   echo First run: installing web dependencies...
   pushd "%~dp0sage_web" & call pnpm install & popd
 )
-start "" /b /d "%~dp0sage_web" cmd /c pnpm dev >>"%~dp0sage_web\web.log" 2>&1
+start "" /b /d "%~dp0sage_web" cmd /c pnpm dev <nul >>"%~dp0sage_web\web.log" 2>&1
 echo Web starting on http://localhost:%WEB_PORT% (log: sage_web\web.log).
 exit /b 0
 
