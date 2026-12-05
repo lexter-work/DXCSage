@@ -12,6 +12,8 @@ import { toast } from '../toast'
 import { commandText, planRetry } from '../retry'
 import { session } from '../session'
 import { starters, type Starter } from '../starters'
+import { thinkingPhrases } from '../thinking'
+import ThinkingLine from '../components/ThinkingLine.vue'
 
 const PROVIDER_NAMES: Record<string, string> = { anthropic: 'Claude', openai: 'GPT', bedrock: 'Claude (Bedrock)' }
 const pname = (p: string) => PROVIDER_NAMES[p] ?? p
@@ -283,7 +285,7 @@ let stick = true
 const scrollDown = () => { const el = msgsEl.value; if (el) el.scrollTop = el.scrollHeight }
 function toBottom() { stick = true; nextTick(scrollDown) }
 function onScroll() { const el = msgsEl.value; if (el) stick = el.scrollHeight - el.scrollTop - el.clientHeight < 80 }
-watch([items, runInfo], () => { if (stick) scrollDown() }, { deep: true, flush: 'post' })
+watch([items, runInfo, activeRun], () => { if (stick) scrollDown() }, { deep: true, flush: 'post' })
 // A chat nothing was sent in yet: greeting and starters, with the message box in the middle.
 const fresh = computed(() => !!current.value && (current.value.id == null || !!current.value.creating) && !items.value.length)
 const cards = computed(() => starters(commands.value))
@@ -475,6 +477,7 @@ onBeforeUnmount(() => { closeStream(); clearInterval(tick); window.removeEventLi
             <details v-if="it.output" class="io" :open="it.command || undefined"><summary><Icon name="chev" />{{ it.command ? (it.isError ? 'Command error' : 'Command result') : (it.isError ? 'Error returned to the model' : 'Result returned to the model') }}</summary><pre>{{ it.output }}</pre></details>
           </article>
         </template>
+        <ThinkingLine v-if="activeRun" :phrases="thinkingPhrases(items)" />
       </div>
       <div v-else class="msgs"><p class="muted" style="margin:0">Choose a chat or start a new one.</p></div>
 

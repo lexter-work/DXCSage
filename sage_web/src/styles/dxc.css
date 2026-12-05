@@ -561,3 +561,6 @@ tbody tr.click:focus-visible td{background:var(--sunken)}
 .tpl .menu{position:absolute;bottom:34px;left:0;z-index:5;min-width:240px;display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--line);border-radius:4px;box-shadow:0 4px 16px rgba(0,0,0,.18);padding:4px}
 .tpl .menu a{padding:8px 10px;color:var(--ink);text-decoration:none;border-radius:3px;font-size:13px}
 .tpl .menu a:hover,.tpl .menu a:focus-visible{background:var(--sunken)}
+.thinking{display:flex;align-items:center;gap:4px;font-size:13px;color:var(--ink-2)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@media (prefers-reduced-motion:reduce){.thinking .spinner{animation:none}}
