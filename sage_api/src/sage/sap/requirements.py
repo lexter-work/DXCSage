@@ -32,6 +32,10 @@ class CheckEnv:
     ssh: Any = None                                       # SapSsh
     sid: str = ""
 
+    def __post_init__(self):
+        # Logon accepts any case, but user lookups in SAP only find the upper-case name.
+        self.rfc_user = self.rfc_user.strip().upper()
+
 
 @dataclass(frozen=True)
 class Requirement:
@@ -223,7 +227,7 @@ def _covers(values: list[tuple[str, str]], wanted: str) -> bool:
 async def _assigned_role_values(env: CheckEnv, objects: set[str]) -> dict[tuple[str, str], list[tuple[str, str]]]:
     # These names are interpolated into RFC_READ_TABLE options. SAP role names may contain a colon.
     safe_name = re.compile(r"[A-Za-z0-9_/.$#@:-]{1,40}")
-    user = env.rfc_user.strip().upper()
+    user = env.rfc_user
     object_filter = " OR ".join(f"OBJECT = '{obj}'" for obj in sorted(objects) if safe_name.fullmatch(obj))
     if not safe_name.fullmatch(user) or not object_filter:
         return {}

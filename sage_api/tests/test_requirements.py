@@ -34,6 +34,14 @@ async def test_fm_authorized_heuristic_and_unknown(rfc, settings_store, fake_rfc
     assert (await FmAuthorized("ZFM_X").check(env(rfc, settings_store))).status == "warn"   # cannot verify
 
 
+async def test_user_lookup_sends_the_sap_user_name_in_upper_case(rfc, settings_store, fake_rfc):
+    asked = []
+    fake_rfc.functions["SUSR_USER_AUTH_FOR_OBJ_GET"] = lambda **kw: asked.append(kw["USER_NAME"]) or {"VALUES": []}
+    e = CheckEnv(rfc=rfc, system_id=1, rfc_user=" ts3rfc ", binding={}, settings=settings_store)
+    await FmAuthorized("ZFM_X").check(e)
+    assert asked == ["TS3RFC"]
+
+
 async def test_table_readable_and_setting(rfc, settings_store, fake_rfc):
     assert (await TableReadable("NOPE").check(env(rfc, settings_store))).status == "fail"
     fake_rfc.tables["T"], fake_rfc.lengths["T"] = [{"A": "1"}], {"A": 5}

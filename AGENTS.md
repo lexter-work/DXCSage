@@ -5,6 +5,11 @@ Small agentic harness (Claude and GPT only) with SAP workflow tools. Two service
 ## Agent instructions
 This file is the one instruction file for every coding agent; `CLAUDE.md` only imports it. Edit this file, never `CLAUDE.md`.
 
+## Machines
+- This is the development machine. It cannot reach the SAP systems.
+- DXC Sage runs on a separate testing device that can connect to them. Code moves by `git push` here and `git pull` there (`run.bat update` also pulls).
+- Do not run SAP-touching tests here. Give the user the command to run on the testing device. A fix reaches that device only after commit and push; commit or push only when asked.
+
 ## Commands
 - Backend tests: `cd sage_api; uv run pytest tests/<file> -q`
 - Frontend: `cd sage_web; pnpm install; pnpm dev`
