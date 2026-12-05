@@ -179,7 +179,9 @@ pre{margin:0 18px 14px;background:var(--sunken);border:1px solid var(--line);bor
 .box .tools{display:flex;align-items:center;gap:8px;padding:8px 10px;flex-wrap:wrap}
 .box .tools .sp{flex:1}
 .box:has(.command-suggestions){position:relative}
-.command-suggestions{position:absolute;inset:auto 0 calc(100% + 4px);z-index:5;max-height:14rem;overflow:auto;margin:0;padding:4px;list-style:none;background:var(--panel);border:1px solid var(--line-2);border-radius:6px;box-shadow:var(--shadow)}
+.command-suggestions{position:absolute;inset:auto 0 calc(100% + 4px);z-index:5;max-height:14rem;overflow:auto;padding:4px;background:var(--panel);border:1px solid var(--line-2);border-radius:6px;box-shadow:var(--shadow)}
+.command-suggestions ul{margin:0;padding:0;list-style:none}
+.command-suggestions p{margin:0;padding:6px 10px;font-size:12px;color:var(--ink-2)}
 .command-suggestions li{display:grid;gap:2px;padding:6px 10px;border-radius:4px;cursor:pointer}
 .command-suggestions li[aria-selected="true"],.command-suggestions li:hover{background:var(--warn-soft)}
 .command-suggestions small{color:var(--ink-2)}

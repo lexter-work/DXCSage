@@ -122,7 +122,8 @@ async def test_commands_list_only_enabled_opt_in_workflows(client, app):
     response = await client.get("/api/commands")
     assert response.status_code == 200
     assert response.json() == [{"name": "slow_wf", "description": "waits for 3 polls", "needs_system": True,
-                                "input_fields": [{"name": "poll_limit", "required": False, "list": False, "label": "Poll Limit"}]}]
+                                "systems": [], "input_fields": [{"name": "poll_limit", "required": False, "list": False, "label": "Poll Limit",
+                                                              "options": [], "lookup": None, "inner": {}}]}]
     await app.state.services.settings.set("workflows.disabled", ["slow_wf"], "admin")
     assert (await client.get("/api/commands")).json() == []
 

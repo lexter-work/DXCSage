@@ -7,6 +7,7 @@ from sage.deps import admin_user, current_user
 from sage.abap_docs import catalog_list, object_doc
 from sage.guide import build_guide, guide_markdown
 from sage.sap.rfc import RfcError
+from sage.suggestions import describe, lookup_kinds, recent_values, sap_lookup
 from sage.tasks.base import TaskContext
 from sage.workflow_setup import AccessError, SetupError
 
@@ -57,15 +58,57 @@ async def list_workflows(request: Request, user: dict = Depends(current_user)):
     return out
 
 
+def _command(svc, name, user, disabled):
+    """The workflow behind a slash command this user may run, or None."""
+    cls = svc.workflows.get(name)
+    ok = cls and cls.slash_command and name not in disabled and (not cls.slash_admin_only or user["role"] == "admin")
+    return cls if ok else None
+
+
 @router.get("/commands")
 async def list_commands(request: Request, user: dict = Depends(current_user)):
     svc = _svc(request)
     disabled = await svc.settings.get("workflows.disabled")
-    return [{"name": name, "description": cls.description, "needs_system": "system_name" in cls.Input.model_fields,
-             "input_fields": _fields(cls) + ([{"name": "confirmed", "required": True, "list": False,
-                                               "label": f"Type true after reviewing /{cls.slash_review}"}] if cls.slash_review else [])}
-            for name, cls in svc.workflows.items()
-            if cls.slash_command and name not in disabled and (not cls.slash_admin_only or user["role"] == "admin")]
+    policy_names = [p["name"] for p in await svc.policies.items()]
+    recent = await recent_values(svc.db, user["id"])
+    out = []
+    for name in svc.workflows:
+        cls = _command(svc, name, user, disabled)
+        if not cls:
+            continue
+        needs_system = "system_name" in cls.Input.model_fields
+        fields = _fields(cls) + ([{"name": "confirmed", "required": True, "list": False,
+                                   "label": f"Type true after reviewing /{cls.slash_review}"}] if cls.slash_review else [])
+        out.append({"name": name, "description": cls.description, "needs_system": needs_system,
+                    "systems": [s["label"] for s in await svc.setup.enabled_systems(name)] if needs_system else [],
+                    "input_fields": describe(cls, name, fields, policy_names, list(svc.workflows), recent)})
+    return out
+
+
+class Lookup(BaseModel):
+    kind: str
+    system_name: str
+    prefix: str = ""
+    object: str = ""
+
+
+@router.post("/commands/{name}/lookup")
+async def command_lookup(name: str, body: Lookup, request: Request, user: dict = Depends(current_user)):
+    """SAP values for a command parameter. A POST so that names stay out of URLs. Errors come back in the body: the user can still type."""
+    svc = _svc(request)
+    cls = _command(svc, name, user, await svc.settings.get("workflows.disabled"))
+    if not cls or body.kind not in lookup_kinds(cls):
+        raise HTTPException(404, "not_found")
+    try:
+        system, _ = await svc.setup.authorize_run(name, body.system_name, user["username"])
+        values = await sap_lookup(svc.rfc, system["id"], body.kind, body.prefix, body.object)
+    except AccessError as e:
+        return {"options": [], "error": str(e)}
+    except RfcError as e:
+        return {"options": [], "error": f"{e.code}: {e.message}"}
+    await svc.audit.write("sap.lookup", user["username"], detail={"command": name, "system": system["label"], "kind": body.kind,
+                                                                  "prefix": body.prefix, "found": len(values)})
+    return {"options": values, "error": None}
 
 
 @router.put("/workflows/{name}/state")

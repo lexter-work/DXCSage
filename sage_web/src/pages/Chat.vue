@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { del, get, post } from '../api'
-import { BUILTIN_COMMANDS, commandSuggestions, parseCommand, type Command, type CommandSuggestion } from '../commands'
+import { BUILTIN_COMMANDS, parseCommand, suggest, type Command, type CommandSuggestion, type LookupResult } from '../commands'
 import { applyEvent, buildItems, type Item, type Msg, type RunDetail, type ToolItem } from '../messages'
 import { layout, toggleThreads, setThreadsCollapsed } from '../layout'
 import AnalysisBlock from '../components/AnalysisBlock.vue'
@@ -18,8 +18,26 @@ const chatModel = ref<{ provider: string; model: string | null; ready: boolean }
 const text = ref(''), activeRun = ref<number | null>(null), resumeAt = ref<string | null>(null)
 const commands = ref<Command[]>(BUILTIN_COMMANDS), messageInput = ref<HTMLTextAreaElement | null>(null), sending = ref(false)
 const commandIndex = ref(0), suggestionsDismissed = ref(false)
-const suggestions = computed(() => activeRun.value || sending.value || suggestionsDismissed.value ? [] : commandSuggestions(text.value, commands.value))
-watch(text, () => { commandIndex.value = 0; suggestionsDismissed.value = false }, { flush: 'sync' })
+const caret = ref(0), sap = ref<LookupResult | null>(null)
+const trackCaret = () => { caret.value = messageInput.value?.selectionStart ?? text.value.length }
+const offer = computed(() => suggest(text.value.slice(0, caret.value), commands.value,
+  { tail: text.value.slice(caret.value), files: attached.value, sap: sap.value }))
+const hidden = computed(() => !!activeRun.value || sending.value || suggestionsDismissed.value)
+const suggestions = computed(() => hidden.value ? [] : offer.value.items)
+const note = computed(() => hidden.value ? '' : offer.value.note)
+watch(text, () => { suggestionsDismissed.value = false }, { flush: 'sync' })
+watch(() => suggestions.value.map(s => s.text).join('\n'), () => { commandIndex.value = suggestions.value[0]?.optional ? -1 : 0 }, { flush: 'sync' })
+let lookupTimer: number | undefined
+watch(() => JSON.stringify(hidden.value ? null : offer.value.request), key => {
+  clearTimeout(lookupTimer)
+  if (key === 'null' || sap.value?.key === key) return
+  lookupTimer = window.setTimeout(async () => {
+    const { command, ...body } = JSON.parse(key)
+    try {
+      sap.value = { key, ...await post<Omit<LookupResult, 'key'>>(`api/commands/${command}/lookup`, body) }
+    } catch (e) { sap.value = { key, options: [], error: e instanceof Error ? e.message : String(e) } }
+  }, 400)
+})
 const showEarlier = ref(false)
 const boundary = computed(() => {
   for (let i = items.value.length - 1; i >= 0; i--) {
@@ -59,6 +77,7 @@ const groups = computed(() => {
   return g.filter(([, l]) => l.length)
 })
 
+const loadCommands = () => get('api/commands').then(list => { commands.value = [...BUILTIN_COMMANDS, ...list] }).catch(toast)
 async function loadChats() {
   const [list, active] = await Promise.all([get('api/chats'), get('api/chat-model')])
   chats.value = list; chatModel.value = active
@@ -168,6 +187,7 @@ async function send() {
       : await post(`api/chats/${chatId}/runs`, { text: draft, files: files.map(f => f.id) })
     if (current.value?.id !== chatId) { await loadChats(); return }
     text.value = ''
+    if (isCommand) loadCommands()
     if (!isCommand) pending.value = pending.value.filter(f => !files.includes(f))
     const updated = await get(`api/chats/${chatId}/messages`).catch(toast)
     if (current.value?.id !== chatId) return
@@ -176,11 +196,13 @@ async function send() {
   } catch (e) { toast(e) } finally { sending.value = false }
 }
 async function chooseCommand(suggestion: CommandSuggestion) {
-  text.value = suggestion.text
+  const at = suggestion.cursor ?? suggestion.text.length
+  text.value = suggestion.text + text.value.slice(caret.value)
+  caret.value = at
   await nextTick()
   const input = messageInput.value
   input?.focus()
-  input?.setSelectionRange(text.value.length, text.value.length)
+  input?.setSelectionRange(at, at)
 }
 function onKey(e: KeyboardEvent) {
   if (e.isComposing) return
@@ -188,13 +210,14 @@ function onKey(e: KeyboardEvent) {
   if (count) {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault()
-      commandIndex.value = (commandIndex.value + (e.key === 'ArrowDown' ? 1 : count - 1)) % count
+      const down = e.key === 'ArrowDown'
+      commandIndex.value = commandIndex.value < 0 ? (down ? 0 : count - 1) : (commandIndex.value + (down ? 1 : count - 1)) % count
       document.getElementById(`command-option-${commandIndex.value}`)?.scrollIntoView({ block: 'nearest' })
       return
     }
-    if ((e.key === 'Enter' || e.key === 'Tab') && !e.shiftKey) {
+    if ((e.key === 'Tab' || (e.key === 'Enter' && commandIndex.value >= 0)) && !e.shiftKey) {
       e.preventDefault()
-      chooseCommand(suggestions.value[commandIndex.value])
+      chooseCommand(suggestions.value[Math.max(commandIndex.value, 0)])
       return
     }
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); suggestionsDismissed.value = true; return }
@@ -225,7 +248,7 @@ watch(busy, (b) => { if (b) startTick(); else clearInterval(tick) })
 
 onMounted(async () => {
   window.addEventListener('keydown', onEsc); small.addEventListener('change', onSmall)
-  get('api/commands').then(list => { commands.value = [...BUILTIN_COMMANDS, ...list] }).catch(toast)
+  loadCommands()
   await loadChats()
   if (chats.value[0]) await select(chats.value[0])
 })
@@ -326,15 +349,19 @@ onBeforeUnmount(() => { closeStream(); clearInterval(tick); window.removeEventLi
         <form class="box" @submit.prevent="send">
           <textarea ref="messageInput" v-model="text" rows="2" aria-label="Message" :disabled="!!activeRun" :readonly="sending"
                     aria-autocomplete="list" :aria-controls="suggestions.length ? 'command-suggestions' : undefined"
-                    :aria-activedescendant="suggestions.length ? `command-option-${commandIndex}` : undefined"
+                    :aria-activedescendant="suggestions.length && commandIndex >= 0 ? `command-option-${commandIndex}` : undefined"
+                    @input="trackCaret" @keyup="trackCaret" @click="trackCaret" @select="trackCaret"
                     @focus="suggestionsDismissed = false" @blur="suggestionsDismissed = true"
                     :placeholder="activeRun ? 'Message Sage. It can\'t take new requests while this run is active.' : 'Message Sage'" @keydown="onKey" />
-          <ul v-if="suggestions.length" id="command-suggestions" class="command-suggestions" role="listbox" aria-label="Slash command suggestions">
-            <li v-for="(suggestion, index) in suggestions" :id="`command-option-${index}`" :key="suggestion.label"
-                role="option" :aria-selected="index === commandIndex" @pointerdown.prevent @click="chooseCommand(suggestion)">
-              <b class="mono">{{ suggestion.label }}</b><small>{{ suggestion.detail }}</small>
-            </li>
-          </ul>
+          <div v-if="suggestions.length || note" class="command-suggestions" @pointerdown.prevent>
+            <ul v-if="suggestions.length" id="command-suggestions" role="listbox" aria-label="Slash command suggestions">
+              <li v-for="(suggestion, index) in suggestions" :id="`command-option-${index}`" :key="suggestion.text"
+                  role="option" :aria-selected="index === commandIndex" @click="chooseCommand(suggestion)">
+                <b class="mono">{{ suggestion.label }}</b><small>{{ suggestion.detail }}</small>
+              </li>
+            </ul>
+            <p v-if="note" role="status">{{ note }}</p>
+          </div>
           <ul v-if="attached.length" class="attached" aria-label="Attached files">
             <li v-for="f in attached" :key="f.id"><span><b>{{ f.filename }}</b> <span class="help">{{ summary(f) }}</span>
               <span v-if="f.errors?.length" class="help bad block">{{ f.errors[0] }}</span></span>
