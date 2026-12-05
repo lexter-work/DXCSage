@@ -31,7 +31,7 @@ class AnalysisAgents:
         self._db, self._audit, self._settings, self._providers, self._workflows, self._clock = db, audit, settings, providers, workflows, clock
 
     async def seed_defaults(self):
-        """Give each workflow its default agent, switched on for chat and slash runs. Once per workflow: later admin choices stay."""
+        """Give each workflow its default agent, switched on for chat, slash and scheduled runs. Once per workflow: later admin choices stay."""
         seeded = {r["workflow"] for r in await self._db.fetchall("SELECT workflow FROM agent_seeds")}
         listed = await self._settings.get("providers.models")
         allowed = {slot: model for slot, model in latest(listed).items() if SLOTS[slot][0] == "anthropic" and "anthropic" in self._providers}
@@ -45,8 +45,13 @@ class AnalysisAgents:
                 model = allowed.get(slot) or next(iter(allowed.values()))
                 agent_id = agent["id"] if agent else await self.save(
                     None, {"name": name, "provider": "anthropic", "model": model, "instructions": instructions}, "system")
-                await self.assign(workflow, agent_id, True, False, "system")
+                await self.assign(workflow, agent_id, True, True, "system")
             await self._db.execute("INSERT INTO agent_seeds(workflow) VALUES(?)", (workflow,))
+        # seeded while schedules were off by default; an assignment that an admin saved is left alone
+        for row in await self._db.fetchall("SELECT workflow,agent_id,on_runs FROM workflow_agents WHERE updated_by='system' AND on_schedules=0"):
+            cls = self._workflows.get(row["workflow"])
+            if cls and cls.schedulable:
+                await self.assign(row["workflow"], row["agent_id"], bool(row["on_runs"]), True, "system")
         if "haiku" in allowed:      # it was seeded as Sonnet while Haiku was not allowed; one that an admin edited is left alone
             await self._db.execute("UPDATE agents SET model=? WHERE name='Operations Monitor' AND created_by='system' AND updated_by='system' "
                                    "AND model LIKE 'claude-sonnet-%'", (allowed["haiku"],))

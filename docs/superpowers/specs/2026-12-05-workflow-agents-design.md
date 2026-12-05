@@ -32,7 +32,7 @@ Added after the first release. Every installed workflow declares `default_agent`
 | Readiness Advisor | `claude-sonnet-5-5` | `sap_readiness_check`, `sap_auth_requirements`, `sap_obsolete_tcodes` |
 | Operations Monitor | `claude-haiku-5-5` | `sap_sum_status`, `sap_record_policy_review` |
 
-At API start, a workflow that was never seeded gets its default agent, created if no agent of that name exists, with the chat and slash switch on and the scheduled switch off. `agent_seeds` records the workflow, so later admin choices, including no agent, are never overridden. A workflow that already has an assignment keeps it. Each default agent gets the newest model of its family (see Allowed models). When the list has none, another allowed Claude model is used; when it has no allowed Claude model, the workflow is not seeded and is tried again at the next start. A scheduled SUM status result counts as changed when its state or phase changes.
+At API start, a workflow that was never seeded gets its default agent, created if no agent of that name exists, with the chat and slash switch on and, for a schedulable workflow, the scheduled switch on. An assignment that Sage seeded while the scheduled switch was off, and that no admin has saved since, gets it switched on at the next API start. `agent_seeds` records the workflow, so later admin choices, including no agent, are never overridden. A workflow that already has an assignment keeps it. Each default agent gets the newest model of its family (see Allowed models). When the list has none, another allowed Claude model is used; when it has no allowed Claude model, the workflow is not seeded and is tried again at the next start. A scheduled SUM status result counts as changed when its state or phase changes.
 
 ## Allowed models
 
@@ -163,7 +163,7 @@ On the testing device, after commit and push: one real run with a real API key a
 
 ## Risks
 
-- Slash command and scheduled runs start sending SAP result data to Anthropic or OpenAI. Today they send nothing. Default agents switch chat and slash runs on; scheduled runs stay off until an admin sets them.
+- Slash command and scheduled runs start sending SAP result data to Anthropic or OpenAI. Today they send nothing. Default agents switch chat, slash and scheduled runs on; an admin can switch each off per workflow.
 - Token cost rises with assigned agents, mostly for frequent schedules whose results keep changing.
 - Findings can be wrong. They are labelled, and no action follows from them automatically.
 - Chat and slash runs take longer by the time of one model call.

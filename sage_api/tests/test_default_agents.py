@@ -8,7 +8,7 @@ def test_every_installed_workflow_declares_a_default_agent():
         assert cls.default_agent in DEFAULT_AGENTS, name
 
 
-async def test_a_new_install_has_the_default_agents_assigned_for_chat_and_slash_runs(client, app):
+async def test_a_new_install_has_the_default_agents_assigned_and_switched_on(client, app):
     await login_admin(client)
     agents = {a["name"]: a for a in (await client.get("/api/agents")).json()}
     assert set(agents) == set(DEFAULT_AGENTS)
@@ -16,7 +16,21 @@ async def test_a_new_install_has_the_default_agents_assigned_for_chat_and_slash_
     assert agents["Risk Reviewer"]["model"] == "claude-opus-5-5" and agents["Operations Monitor"]["model"] == "claude-haiku-5-5"
     assert all(a["instructions"] and a["model_listed"] for a in agents.values())
     info = (await client.get("/api/workflows/sap_sum_status/agent")).json()
-    assert (info["agent_id"], info["on_runs"], info["on_schedules"]) == (agents["Operations Monitor"]["id"], True, False)
+    assert (info["agent_id"], info["on_runs"], info["on_schedules"]) == (agents["Operations Monitor"]["id"], True, True)
+    for name, cls in discover().items():                                          # only a workflow that can be scheduled gets that switch
+        assert (await app.state.services.profiles.assignment(name))["on_schedules"] is cls.schedulable, name
+
+
+async def test_a_seeded_assignment_gets_scheduled_analysis_unless_an_admin_saved_it(client, app):
+    await login_admin(client)
+    svc = app.state.services
+    await svc.db.execute("UPDATE workflow_agents SET on_schedules=0")             # seeded while schedules were off by default
+    own = await svc.profiles.assignment("sap_user_sod_check")
+    await svc.profiles.assign("sap_user_sod_check", own["agent_id"], True, False, "admin")
+    await svc.profiles.seed_defaults()
+    assert (await svc.profiles.assignment("sap_sum_status"))["on_schedules"] is True
+    assert (await svc.profiles.assignment("sap_user_sod_check"))["on_schedules"] is False
+    assert (await svc.profiles.assignment("sap_user_role_change"))["on_schedules"] is False       # cannot be scheduled
 
 
 async def test_seeding_again_never_overrides_what_the_admin_chose(client, app):
