@@ -189,10 +189,12 @@ exit /b 0
 call :isup %WEB_PORT% && ( echo Web is already running on port %WEB_PORT%. & exit /b 0 )
 where pnpm >nul 2>&1 || call :install_pnpm
 where pnpm >nul 2>&1 || ( echo pnpm is not installed or not on PATH. & exit /b 1 )
-if not exist "%~dp0sage_web\node_modules" (
-  echo First run: installing web dependencies...
-  pushd "%~dp0sage_web" & call pnpm install & popd
-)
+rem Every start: a git pull can bring a new package. Takes about a second when nothing changed.
+echo Checking web dependencies...
+pushd "%~dp0sage_web"
+call pnpm install --frozen-lockfile <nul
+if errorlevel 1 ( popd & echo pnpm install failed; the web was not started. & exit /b 1 )
+popd
 start "" /b /d "%~dp0sage_web" cmd /c pnpm dev <nul >>"%~dp0sage_web\web.log" 2>&1
 echo Web starting on http://localhost:%WEB_PORT% (log: sage_web\web.log).
 exit /b 0
