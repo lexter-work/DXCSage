@@ -8,19 +8,21 @@ from tests.test_analysis import Recorder
 
 LISTED = {
     "anthropic": ["claude-3-5-sonnet-20241022", "claude-sonnet-4-20250514", "claude-sonnet-4-5-20250929", "claude-sonnet-5-20260101",
-                  "claude-sonnet-5-5-20260901", "claude-sonnet-5-5", "claude-opus-5-5-20260801", "claude-opus-4-1", "claude-haiku-5-5", "claude-fable-5-2"],
-    "openai": ["gpt-5", "gpt-6-sol", "gpt-6.1-sol", "gpt-6.2-sol", "gpt-6.2-sol-pro", "gpt-6.1-terra", "gpt-6-terra", "gpt-6.3-astra", "gpt-7-mini"],
+                  "claude-sonnet-5-5-20260901", "claude-sonnet-5-5", "claude-opus-5-5-20260801", "claude-opus-4-1", "claude-haiku-4-5-20251001", "claude-haiku-5-5", "claude-fable-5-2"],
+    "openai": ["gpt-5", "gpt-6-sol", "gpt-6.1-sol", "gpt-6.2-sol", "gpt-6.2-sol-pro", "gpt-6.1-terra", "gpt-6-terra", "gpt-6-luna", "gpt-6.1-luna", "gpt-6.3-astra", "gpt-7-mini"],
 }
 
 
 def test_only_the_newest_of_each_allowed_family_is_offered():
-    assert latest(LISTED) == {"sonnet": "claude-sonnet-5-5", "opus": "claude-opus-5-5-20260801", "terra": "gpt-6.1-terra", "sol": "gpt-6.2-sol"}
-    assert latest({"anthropic": ["claude-haiku-5-5"], "openai": ["gpt-5"]}) == {}
+    assert latest(LISTED) == {"sonnet": "claude-sonnet-5-5", "opus": "claude-opus-5-5-20260801", "haiku": "claude-haiku-5-5",
+                              "terra": "gpt-6.1-terra", "sol": "gpt-6.2-sol", "luna": "gpt-6.1-luna"}
+    assert latest({"anthropic": ["claude-fable-5-2"], "openai": ["gpt-5"]}) == {}
 
 
 def test_an_older_or_excluded_model_resolves_to_the_allowed_one():
     assert resolve(LISTED, "claude-sonnet-4-5-20250929") == "claude-sonnet-5-5"
-    assert resolve(LISTED, "claude-haiku-5-5") == "claude-sonnet-5-5"          # haiku is not allowed: sonnet takes over
+    assert resolve(LISTED, "claude-haiku-4-5-20251001") == "claude-haiku-5-5"
+    assert resolve(LISTED, "claude-fable-5-2") is None
     assert resolve(LISTED, "gpt-6-sol") == "gpt-6.2-sol"
     assert resolve(LISTED, "gpt-5") is None
 
@@ -39,7 +41,7 @@ async def test_the_admin_setting_decides_the_chat_model(client, app, script, fak
     cid = await setup_world(client, app, fake_rfc)
     svc = app.state.services
     assert (await client.get("/api/chat-model")).json() == {"slot": "sonnet", "provider": "anthropic", "model": "claude-sonnet-5-5", "ready": True}
-    assert (await client.put("/api/settings", json={"key": "chat.model", "value": "haiku"})).status_code == 400
+    assert (await client.put("/api/settings", json={"key": "chat.model", "value": "astra"})).status_code == 400
     assert (await client.put("/api/settings", json={"key": "chat.model", "value": "opus"})).status_code == 200
     await client.patch(f"/api/chats/{cid}", json={"model": "claude-haiku-5-5"})                    # a user cannot choose
     script.turns = [[TextDelta("hi"), Done(1, 1)]]
@@ -63,12 +65,12 @@ async def test_a_chat_model_that_is_not_available_stops_new_chats_and_messages(c
 
 async def test_agents_offer_only_allowed_models_and_old_ones_move_forward(client, app):
     await login_admin(client)
-    assert (await client.get("/api/agents/models")).json() == {"anthropic": ["claude-sonnet-5-5", "claude-opus-5-5"]}
-    body = {"name": "A", "provider": "anthropic", "model": "claude-haiku-5-5"}
+    assert (await client.get("/api/agents/models")).json() == {"anthropic": ["claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5"]}
+    body = {"name": "A", "provider": "anthropic", "model": "claude-sonnet-4-5"}
     assert (await client.post("/api/agents", json=body)).status_code == 400
     a = (await client.post("/api/agents", json={**body, "model": "claude-sonnet-5-5"})).json()
     svc = app.state.services
-    await svc.db.execute("UPDATE agents SET model='claude-haiku-5-5' WHERE id=?", (a["id"],))     # saved before the rule
+    await svc.db.execute("UPDATE agents SET model='claude-sonnet-4-5' WHERE id=?", (a["id"],))     # saved before the rule
     await client.put("/api/workflows/quick_wf/agent", json={"agent_id": a["id"], "on_runs": True})
     assert (await svc.profiles.profile_for("quick_wf", False))["model"] == "claude-sonnet-5-5"
     await svc.settings.set("providers.models", {"anthropic": ["claude-sonnet-5-5", "claude-sonnet-6"]}, "t")

@@ -20,7 +20,7 @@ DEFAULT_AGENTS = {
     "Readiness Advisor": ("sonnet",
                           "You advise a SAP Basis team on preparation work. Name blockers first, then missing prerequisites, then clean-up that "
                           "can wait. Give the next steps in order, and say who has to act when the result makes that clear."),
-    "Operations Monitor": ("sonnet",
+    "Operations Monitor": ("haiku",
                            "You report operational state to an operator. Answer first: is action needed now, yes or no. Then give the state "
                            "and the one next step. Keep it to a few short lines."),
 }

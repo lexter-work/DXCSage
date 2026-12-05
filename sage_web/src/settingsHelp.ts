@@ -21,14 +21,14 @@ export const SETTINGS_HELP: Record<string, SettingHelp> = {
     effect: 'Without a key, GPT cannot be used for chats or agents.',
   },
   'providers.models': {
-    summary: 'The model ids known per provider. Sage uses only the newest Claude Sonnet, Claude Opus, GPT Terra and GPT Sol in this list.',
+    summary: 'The model ids known per provider. Sage uses only the newest Claude Sonnet, Opus and Haiku and GPT Terra, Sol and Luna in this list.',
     format: 'JSON object: provider id ("anthropic" or "openai") to a list of model ids.',
-    fallback: '{"anthropic": ["claude-sonnet-5-5", "claude-opus-5-5"], "openai": []}',
+    fallback: '{"anthropic": ["claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5"], "openai": []}',
     effect: 'Sync models from API refreshes the list. Chats and agents move to a newer version of their model by themselves.',
   },
   'chat.model': {
     summary: 'The model every chat uses, old chats too. Users cannot choose a model.',
-    format: 'One of Claude Sonnet, Claude Opus, GPT Terra or GPT Sol. Always the newest version in Available models.',
+    format: 'One of Claude Sonnet, Opus or Haiku, or GPT Terra, Sol or Luna. Always the newest version in Available models.',
     fallback: 'Claude Sonnet',
     effect: 'Takes effect at the next message. The provider also needs its API key.',
   },

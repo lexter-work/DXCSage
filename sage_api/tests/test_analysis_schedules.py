@@ -24,7 +24,7 @@ async def records(app):
 async def test_unchanged_result_is_analyzed_once_and_a_change_again(client, app, clock, script, monkeypatch):
     await world(client, app)
     await app.state.services.settings.set("providers.anthropic_api_key", "k", "t")
-    agent = {"name": "Watch", "provider": "anthropic", "model": "claude-sonnet-5-5", "instructions": "State."}
+    agent = {"name": "Watch", "provider": "anthropic", "model": "claude-haiku-5-5", "instructions": "State."}
     a = (await client.post("/api/agents", json=agent)).json()
     await client.put("/api/workflows/quick_read/agent", json={"agent_id": a["id"], "on_schedules": True})
     await client.post("/api/schedules", json=body())

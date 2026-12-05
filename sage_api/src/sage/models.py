@@ -1,9 +1,10 @@
-"""Which models Sage may use: the newest of four families, taken from the synced model list. Chats and agents both follow this."""
+"""Which models Sage may use: the newest of six families, taken from the synced model list. Chats and agents both follow this."""
 import re
 
-SLOTS = {"sonnet": ("anthropic", "Claude Sonnet"), "opus": ("anthropic", "Claude Opus"), "terra": ("openai", "GPT Terra"), "sol": ("openai", "GPT Sol")}
-_SHAPES = (re.compile(r"claude-(?P<family>sonnet|opus)-(?P<major>\d+)(?:-(?P<minor>\d{1,2}))?(?:-(?P<date>\d{8}))?"),
-           re.compile(r"gpt-(?P<major>\d+)(?:\.(?P<minor>\d+))?-(?P<family>terra|sol)(?:-(?P<date>\d{4}-\d{2}-\d{2}))?"))
+SLOTS = {"sonnet": ("anthropic", "Claude Sonnet"), "opus": ("anthropic", "Claude Opus"), "haiku": ("anthropic", "Claude Haiku"),
+         "terra": ("openai", "GPT Terra"), "sol": ("openai", "GPT Sol"), "luna": ("openai", "GPT Luna")}
+_SHAPES = (re.compile(r"claude-(?P<family>sonnet|opus|haiku)-(?P<major>\d+)(?:-(?P<minor>\d{1,2}))?(?:-(?P<date>\d{8}))?"),
+           re.compile(r"gpt-(?P<major>\d+)(?:\.(?P<minor>\d+))?-(?P<family>terra|sol|luna)(?:-(?P<date>\d{4}-\d{2}-\d{2}))?"))
 
 
 def latest(listed: dict) -> dict[str, str]:
@@ -21,9 +22,9 @@ def latest(listed: dict) -> dict[str, str]:
 
 
 def resolve(listed: dict, model: str) -> str | None:
-    """The allowed model that takes the place of a saved one: the newest of its family. Haiku is replaced by Sonnet."""
-    family = next((f for f in (*SLOTS, "haiku") if re.search(rf"(?<![a-z]){f}(?![a-z])", model)), None)
-    return latest(listed).get("sonnet" if family == "haiku" else family)
+    """The allowed model that takes the place of a saved one: the newest of its family."""
+    family = next((f for f in SLOTS if re.search(rf"(?<![a-z]){f}(?![a-z])", model)), None)
+    return latest(listed).get(family)
 
 
 async def chat_model(settings) -> dict:
