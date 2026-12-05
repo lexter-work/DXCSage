@@ -197,6 +197,12 @@ onMounted(() => load().catch(toast))
             <span v-if="s.key && s.name !== s.key" class="x mono" style="font-size:12px">Object ID {{ s.key }}</span>
             <span class="x">{{ s.text }}</span>
             <span v-if="s.message" class="m">Last check: {{ s.message }}</span>
+            <details v-if="s.fix_steps?.length">
+              <summary>Step-by-step guide</summary>
+              <ol class="fix-steps">
+                <li v-for="(f, n) in s.fix_steps" :key="n"><strong>{{ f.title }}</strong><p>{{ f.text }}</p></li>
+              </ol>
+            </details>
             <span v-if="s.source" class="x">
               <router-link class="text-link" :aria-label="`Setup Guide for ${s.name}`"
                            :to="{ path: '/admin/abap', query: { object: s.source.replace('.txt', ''), system: systemId } }">Setup Guide</router-link>
@@ -284,6 +290,9 @@ onMounted(() => load().catch(toast))
 .req { padding:12px 16px; margin:0; border-radius:0; border-bottom:0 }
 .req .t { font-family:var(--sans); font-weight:600; overflow-wrap:anywhere }
 .req .x,.req .m { overflow-wrap:anywhere }
+.fix-steps { margin:8px 0 0; padding-inline-start:20px; font-size:12.5px; overflow-wrap:anywhere }
+.fix-steps li + li { margin-top:8px }
+.fix-steps p { margin:2px 0 0; color:var(--ink-2) }
 @media (max-width:1000px) {
   .guide .gside { position:static }
 }

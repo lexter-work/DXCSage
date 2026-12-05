@@ -3,6 +3,7 @@ import re
 from pathlib import Path
 
 from sage.abap_docs import source_parts
+from sage.fix_steps import fix_steps
 
 _RFC_DIR = Path(__file__).parent / "static" / "rfc"
 _ABAP_BLOCK = re.compile(r"^```abap\n.*?^```(?:\n|$)", re.MULTILINE | re.DOTALL)
@@ -36,9 +37,11 @@ def build_guide(wf_cls, system: dict, rows: list[dict] | None, names: dict[str, 
         return t
 
     status = {(r["req_kind"], r["req_key"]): r for r in rows or []}
+    coverage = [{**a, "value": sub(a["value"])} for a in (auth or {}).get("rows", [])]
     steps, auth_table, seen = [], [], set()
     for r in wf_cls.requirements():
         res = status.get((r.kind, r.key))
+        group = getattr(r, "group", "")
         steps.append({
             "kind": r.kind, "key": r.key, "name": names.get(r.key, r.key),
             "title": sub(r.title()) + (f" (ID {r.key})" if r.key in names else ""),
@@ -47,6 +50,8 @@ def build_guide(wf_cls, system: dict, rows: list[dict] | None, names: dict[str, 
             "source": r.source, "source_text": sub(load_source_notes(r.source)) if r.source else None,
             "source_parts": source_parts(r.source.removesuffix(".txt"), sub) if r.source else [],
             "status": res["status"] if res else None, "message": res["message"] if res else "",
+            "fix_steps": fix_steps(r.kind, r.key, names.get(r.key, r.key), names.get(group, group), res["status"] if res else None,
+                                   res["message"] if res else "", system, coverage),
         })
         for row in r.auth_rows(names):
             if row not in seen:
@@ -67,6 +72,7 @@ def guide_markdown(g: dict) -> str:
         out += [f"{i}. **{st['title']}**{flag}", f"   {st['text']}"]
         if st["message"]:
             out.append(f"   Last check: {st['message']}")
+        out += [f"   {n}. {f['title']}: {f['text']}" for n, f in enumerate(st["fix_steps"], 1)]
         if st["source_text"]:
             out += ["", "```text", st["source_text"], "```"]
         for part in st["source_parts"]:

@@ -351,9 +351,6 @@ class AuthCoverage(Requirement):
         elif unresolved:
             msg += f". {len(unresolved)} call(s) were not followed by the scan"
             if not (n["missing"] or review):          # nothing to request, so say what is left to do
-                more = f"; and {len(unresolved) - 5} more" if len(unresolved) > 5 else ""
-                msg += (f": {'; '.join(unresolved[:5])}{more}. Nothing to request, and this warning does not block enabling. "
-                        "The full list is under 'Not followed by the scan' on this page. To confirm that no check is hidden "
-                        "behind these calls, trace the RFC user with STAUTHTRACE while the workflow runs")
+                msg += ". Nothing to request, and this warning does not block enabling"
         status = "fail" if n["missing"] else "warn" if (review or scan_error or unresolved) else "pass"
         return CheckResult(status=status, message=msg, detail=rows)

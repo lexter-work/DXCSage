@@ -121,16 +121,17 @@ async def test_run_time_values_unresolved_calls_and_unreadable_account_need_revi
     assert {r["status"] for r in g["auth_coverage"]["rows"] if r["object"] and r["object"] != "S_TABU_NAM"} <= {"unknown", "review"}
 
 
-async def test_only_unfollowed_calls_names_them_and_says_what_to_do_next(client, fake_rfc):
+async def test_only_unfollowed_calls_give_a_short_message_and_a_step_by_step_guide(client, fake_rfc):
     prepare_ok(fake_rfc)
-    scan(fake_rfc, [], unresolved=[f"CALL FUNCTION F{i}" for i in range(1, 8)])
+    scan(fake_rfc, [], unresolved=["CALL FUNCTION F1"])
     grant(fake_rfc, {"RFC_TYPE": ["FUNC"], "RFC_NAME": ["*"], "ACTVT": ["*"], "TABLE": ["*"]})
     await mk_system(client)
     step = next(s for s in (await coverage(client))["steps"] if s["kind"] == "auth_coverage")
-    total = step["message"].split(" call(s)")[0].rsplit(" ", 1)[1]
-    assert step["status"] == "warn" and "0 missing, 0 to review" in step["message"]
-    assert "CALL FUNCTION F1" in step["message"] and f"and {int(total) - 5} more" in step["message"]
-    assert "Nothing to request" in step["message"] and "STAUTHTRACE" in step["message"]
+    assert step["status"] == "warn" and "Nothing to request" in step["message"] and "CALL FUNCTION F1" not in step["message"]
+    guide = " ".join(f["text"] for f in step["fix_steps"])
+    assert "CALL FUNCTION F1" in guide and "STAUTHTRACE" in guide
+    markdown = (await client.get("/api/workflows/wf_a/systems/1/guide?format=markdown")).text
+    assert "Start a trace" in markdown
 
 
 async def test_without_the_scan_function_the_static_values_are_still_checked_and_it_only_warns(client, fake_rfc):
