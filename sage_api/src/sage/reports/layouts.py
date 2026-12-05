@@ -290,9 +290,9 @@ def addon(r: Report):
     r.table("Risk factors", ["Component", "Risk", "Factor"], [[c["component"], c.get("risk", ""), f] for c in comps for f in c.get("risk_factors") or []], [16, 9, 110],
             tone=("Risk",), empty="No risk factors.")
     r.table("Objects by type", ["Component", "Object type", "Count"], [[c["component"], t, n] for c in comps for t, n in sorted((c.get("objects_by_type") or {}).items())], [16, 14, 10],
-            empty="No repository objects found.")
+            empty="Not read in a list of add-ons." if o.get("listed_only") else "No repository objects found.")
     r.table("Custom objects", ["Component", "Object type and name"], [[c["component"], x] for c in comps for x in c.get("custom_sample") or []], [16, 70],
-            empty="No custom objects found in the packages.")
+            empty="Not read in a list of add-ons." if o.get("listed_only") else "No custom objects found in the packages.")
     for c in comps:
         if c.get("work_order"):
             r.lines(f"Work order {c['component']}", c["work_order"], f"Basis work order for {c['component']}")

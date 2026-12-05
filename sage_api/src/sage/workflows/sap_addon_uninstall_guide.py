@@ -6,7 +6,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from sage.runtime.errors import WorkflowFailed
-from sage.sap.addon import CATEGORIES, DEP_FIELDS, DEP_TABLE, PATCH_TYPES, current_patch, dependents, normalize, risk, work_order
+from sage.sap.addon import CATEGORIES, COMPONENT_RE, DEP_FIELDS, DEP_TABLE, PATCH_TYPES, current_patch, dependents, normalize, risk, work_order
 from sage.sap.rfc import RfcError
 from sage.sap.requirements import TableReadable
 from sage.tasks.sap_read_table import ReadTable, ReadTableIn
@@ -23,7 +23,7 @@ class Classification(BaseModel):
 
 
 class AddonInput(SystemInput):
-    components: list[str]
+    components: list[str] = []                     # empty = list the installed add-ons and whether SAINT allows the uninstall
     classifications: list[Classification] = []      # the model's own judgment, given on a second call (see next_step)
 
 
@@ -33,9 +33,9 @@ class ComponentReport(BaseModel):
     release: str = ""
     current_patch: str = ""
     deinstall_plugin: str = ""
-    objects_total: int = 0
+    objects_total: int | None = None  # None = not read (list mode)
     objects_by_type: dict[str, int] = {}
-    custom_objects: int = 0
+    custom_objects: int | None = None
     custom_sample: list[str] = []
     required_by: list[str] = []         # installed components that require this one
     requires: list[str] = []
@@ -53,10 +53,34 @@ class AddonOutput(BaseModel):
     components: list[ComponentReport]
     note: str
     next_step: str = ""
+    listed_only: bool = False
 
 
 def _any(field, values):
     return " OR ".join(f"{field} = '{v}'" for v in values)
+
+
+def _verdict(patch: str, ok: bool) -> str:
+    return ("SAINT allows the uninstall of the current patch (PAT08 DEINSTALL_ALLOWED)." if ok else
+            "The current patch is not marked deinstall-allowed in PAT08." if patch else
+            "No current patch found in PAT03, so the uninstall check could not be made.")
+
+
+async def _patches(ctx, targets: list[str], installed: dict[str, str]) -> tuple[dict[str, str], set[str]]:
+    """(current patch of each target, the patches SAINT allows to uninstall). Read in batches: a WHERE clause stays short."""
+    patches, allowed = {}, set()
+    for i in range(0, len(targets), MAX_COMPONENTS):
+        batch = targets[i:i + MAX_COMPONENTS]
+        p3 = await ctx.task(ReadTable, ReadTableIn(table="PAT03", fields=["COMPONENT", "COMP_REL", "PATCH", "TO_REL"],
+                                                   where=f"STATUS <> 'N' AND ( {_any('PATCH_TYPE', PATCH_TYPES)} ) AND ( {_any('COMPONENT', batch)} )"))
+        for c in batch:
+            patches[c] = current_patch([r for r in p3.rows if r["COMPONENT"].strip().upper() == c], installed[c])
+        ps = sorted({patches[c] for c in batch if patches[c]})
+        if ps:
+            p8 = await ctx.task(ReadTable, ReadTableIn(table="PAT08", fields=["PATCH"],
+                                                       where=f"X_ATTRIB = 'DEINSTALL_ALLOWED' AND FLAG = ' ' AND ( {_any('PATCH', ps)} )"))
+            allowed |= {r["PATCH"].strip() for r in p8.rows}
+    return patches, allowed
 
 
 class SapAddonUninstallGuide(Workflow):
@@ -65,23 +89,36 @@ class SapAddonUninstallGuide(Workflow):
     analysis_advice = "Judge the uninstall risk of each component, name blockers first, and give the order of next steps."
     name = "sap_addon_uninstall_guide"
     slash_command = True
-    description = ("For up to 10 software components (add-ons) of a registered SAP system, report whether SAINT allows the "
+    description = ("Without components: list the installed add-ons of a registered SAP system and whether SAINT allows to uninstall each. "
+                   "For up to 10 named software components (add-ons), report whether SAINT allows the "
                    "uninstall (PAT08), the deinstallation plugin class, how many repository objects and custom objects the "
                    "component's packages hold, which installed components require it, and a risk level, and write a Basis work order "
-                   "(Maintenance Planner + /SAINT). Read-only: nothing is uninstalled. The first call asks you to classify each installed "
+                   "(Maintenance Planner + /SAINT). Read-only: nothing is uninstalled. With components, the first call asks you to classify each installed "
                    "component from the evidence; call it again with `classifications` to put your judgment into the risk and the work order.")
     schedulable = True
     Input, Output = AddonInput, AddonOutput
     tasks = (ReadTable,)
     extra_requirements = tuple(TableReadable(t, guide=f"Allow reading {t} for the RFC user.") for t in ("CVERS", "PAT03", "PAT08", "SEOCLASS", "TADIR"))
 
+    async def _list(self, ctx, installed: dict[str, str], prot: set[str]) -> AddonOutput:
+        names = sorted(c for c in installed if c not in prot and COMPONENT_RE.fullmatch(c))      # the names go into a WHERE clause
+        patches, allowed = await _patches(ctx, names, installed)
+        out = [ComponentReport(component=c, category="uninstallable" if patches[c] in allowed else "not_uninstallable", release=installed[c],
+                               current_patch=patches[c], reason=_verdict(patches[c], patches[c] in allowed)) for c in names]
+        out.sort(key=lambda r: r.category != "uninstallable")
+        return AddonOutput(system=ctx.task_ctx.system_label, components=out, listed_only=True,
+                           next_step=(f"Tell the user which components SAINT allows to uninstall. Ask which ones (up to {MAX_COMPONENTS}) need the full report, "
+                                      "then call this workflow again with those `components`."),
+                           note=(f"List of installed components only; {len(installed.keys() & prot)} protected core component(s) are left out. "
+                                 "Objects, dependencies, risk and work orders are not checked."))
+
     async def run(self, ctx, data: AddonInput) -> AddonOutput:
         try:
             wanted = sorted({normalize(c) for c in data.components})
         except ValueError as e:
             raise WorkflowFailed(str(e)) from e
-        if not wanted or len(wanted) > MAX_COMPONENTS:
-            raise WorkflowFailed(f"Give between 1 and {MAX_COMPONENTS} components.")
+        if len(wanted) > MAX_COMPONENTS:
+            raise WorkflowFailed(f"Give at most {MAX_COMPONENTS} components, or none to list the installed add-ons.")
 
         async def protected():
             return [c.upper() for c in await ctx.task_ctx.settings.get("addon.protected_components")]
@@ -89,20 +126,13 @@ class SapAddonUninstallGuide(Workflow):
 
         cv = await ctx.task(ReadTable, ReadTableIn(table="CVERS", fields=["COMPONENT", "RELEASE"], where="RELEASE <> 'DEV'"))
         installed = {r["COMPONENT"].strip().upper(): r["RELEASE"].strip() for r in cv.rows if r["COMPONENT"].strip()}
+        if not wanted:
+            return await self._list(ctx, installed, prot)
         targets = [c for c in wanted if c in installed and c not in prot]
 
-        patches, allowed, plugins, deps, checked = {}, set(), set(), [], False
+        patches, allowed = await _patches(ctx, targets, installed)
+        plugins, deps, checked = set(), [], False
         if targets:
-            types = _any("PATCH_TYPE", PATCH_TYPES)
-            p3 = await ctx.task(ReadTable, ReadTableIn(table="PAT03", fields=["COMPONENT", "COMP_REL", "PATCH", "TO_REL"],
-                                                       where=f"STATUS <> 'N' AND ( {types} ) AND ( {_any('COMPONENT', targets)} )"))
-            for c in targets:
-                patches[c] = current_patch([r for r in p3.rows if r["COMPONENT"].strip().upper() == c], installed[c])
-            ps = sorted({p for p in patches.values() if p})
-            if ps:
-                p8 = await ctx.task(ReadTable, ReadTableIn(table="PAT08", fields=["PATCH"],
-                                                           where=f"X_ATTRIB = 'DEINSTALL_ALLOWED' AND FLAG = ' ' AND ( {_any('PATCH', ps)} )"))
-                allowed = {r["PATCH"].strip() for r in p8.rows}
             names = [f"CL_{c}_DEINSTALL_PLUGIN" for c in targets]
             sc = await ctx.task(ReadTable, ReadTableIn(table="SEOCLASS", fields=["CLSNAME"], where=_any("CLSNAME", names)))
             plugins = {r["CLSNAME"].strip() for r in sc.rows}
@@ -130,9 +160,7 @@ class SapAddonUninstallGuide(Workflow):
             cls = given.get(c)
             level, factors = risk(len(custom), by, cls.category if cls else "")
             ok = bool(patches[c]) and patches[c] in allowed
-            reason = ("SAINT allows the uninstall of the current patch (PAT08 DEINSTALL_ALLOWED)." if ok else
-                      "The current patch is not marked deinstall-allowed in PAT08." if patches[c] else
-                      "No current patch found in PAT03, so the uninstall check could not be made.")
+            reason = _verdict(patches[c], ok)
             if td.truncated:
                 factors.append("The object list was cut at the row cap, so the counts are a minimum.")
             out.append(ComponentReport(

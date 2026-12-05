@@ -51,7 +51,7 @@ async def test_categories_objects_risk_and_work_order(db, audit, rfc, settings_s
 
 async def test_bad_input_refused(db, audit, rfc, settings_store, fake_rfc, tmp_path):
     world(fake_rfc)
-    for bad in ([], ["A'B"], [f"C{i}" for i in range(11)]):
+    for bad in (["A'B"], [f"C{i}" for i in range(11)]):
         with pytest.raises(WorkflowFailed):
             await run(db, audit, rfc, settings_store, tmp_path, bad)
 
@@ -97,3 +97,18 @@ async def test_a_classification_is_shown_and_only_raises_the_risk(db, audit, rfc
 def test_category_changes_risk_but_never_lowers_it():
     assert risk(0, [], "sap_core")[0] == "HIGH" and risk(0, [], "industry_solution")[0] == "MEDIUM" and risk(0, [], "partner_or_customer")[0] == "LOW"
     assert risk(60, [], "sap_optional")[0] == "HIGH" and risk(11, [], "unknown")[0] == "MEDIUM"
+
+
+async def test_no_component_lists_the_installed_addons(db, audit, rfc, settings_store, fake_rfc, tmp_path):
+    world(fake_rfc)
+    del fake_rfc.tables["TADIR"]                                       # the list must not read objects
+    fake_rfc.tables["CVERS"] += [{"COMPONENT": f"ADD{i:02}", "RELEASE": "100"} for i in range(11)]      # more than one batch
+    fake_rfc.tables["PAT03"].append({"COMPONENT": "ADD10", "COMP_REL": "100", "PATCH": "P1", "TO_REL": "100", "STATUS": "I", "PATCH_TYPE": "AOI"})
+    out = await run(db, audit, rfc, settings_store, tmp_path, [])
+    by = {c.component: c for c in out.components}
+    assert out.listed_only and "SAP_BASIS" not in by and "HOME" not in by and len(by) == 13
+    assert [c.component for c in out.components if c.category == "uninstallable"] == ["ADD10", "GBX01HR5"]
+    assert out.components[0].component == "ADD10"                      # the ones that can be uninstalled come first
+    g = by["GBX01HR5"]
+    assert (g.current_patch, g.objects_total, g.custom_objects, g.risk, g.work_order) == ("P1", None, None, "", "")
+    assert "up to 10" in out.next_step and "CLASSIFICATION" not in out.next_step and "not checked" in out.note
