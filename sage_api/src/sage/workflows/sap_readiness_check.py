@@ -43,6 +43,8 @@ def _in_list(field, numbers):
 
 
 class SapReadinessCheck(Workflow):
+    analysis_tier = "standard"
+    analysis_advice = "Say whether the check finished, which prerequisites block it, and what to do next."
     name = "sap_readiness_check"
     slash_command = True
     description = ("Run SAP Readiness Check data collection on a registered SAP system: verify prerequisite SAP Notes "

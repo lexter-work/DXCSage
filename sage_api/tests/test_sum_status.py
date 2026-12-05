@@ -75,3 +75,13 @@ async def test_error_state_is_diagnosed_from_the_log_tail(db, audit, rfc, settin
     out = await run(db, audit, rfc, settings_store, tmp_path, fake_ssh)
     assert out.state == "ERROR" and out.diagnosis.error_code == "TABLESPACE_FULL" and "TABLESPACE_FULL" in out.required_action
     fake_ssh.files[SAPUP] = "nothing known here"
+
+
+def test_a_new_phase_in_the_same_state_is_analyzed_again():
+    def mark(state="RUNNING", phase="PREP_A", progress=1.0):
+        return SapSumStatus.analysis_fingerprint(SapSumStatus.Output(
+            system="TS3", state=state, phase=phase, phase_detail="", progress_pct=progress, eta=None, time_remaining=None,
+            message="", source="", required_action=""))
+
+    assert mark() == mark(progress=2.0)
+    assert mark() != mark(phase="PREP_B") and mark() != mark(state="ERROR")

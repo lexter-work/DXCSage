@@ -13,6 +13,7 @@ import json
 import re
 
 from openpyxl import Workbook
+from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
@@ -141,6 +142,25 @@ def _write(wb, names: _Names, path: str, sheet: dict):
     _widths(ws)
 
 
+def add_analysis(wb, analysis: dict | None):
+    """Write stored agent findings as text, splitting long lines across cells."""
+    if not analysis:
+        return
+    ws = wb.create_sheet("Analysis")
+    rows = [(key, analysis.get(key) or "") for key in ("agent", "provider", "model", "at", "status")]
+    rows.extend((key, analysis[key]) for key in ("since", "error") if analysis.get(key))
+    rows.append(("note", "AI-generated. Verify before you act on it."))
+    _pairs(ws, [(key, ILLEGAL_CHARACTERS_RE.sub("\ufffd", str(value))) for key, value in rows])
+    row = len(rows) + 1
+    for line in (analysis.get("text") or "").splitlines():
+        line = ILLEGAL_CHARACTERS_RE.sub("\ufffd", line)
+        for offset in range(0, max(len(line), 1), MAX_CELL):
+            _put(ws, row, 2, line[offset:offset + MAX_CELL])
+            row += 1
+    ws.column_dimensions["A"].width = 24
+    ws.column_dimensions["B"].width = 110
+
+
 def build_report(meta: dict, call_input: dict, output: str | None) -> bytes:
     """meta: workflow, system, requested_by, started_at, ended_at, status, call_id, run_id. output: the stored JSON text, or an error text."""
     wb = Workbook()
@@ -153,7 +173,7 @@ def build_report(meta: dict, call_input: dict, output: str | None) -> bytes:
         data = json.loads(output) if output else None
     except ValueError:
         data = None
-    names = _Names(["Summary", "Input"])
+    names = _Names(["Summary", "Input"] + (["Analysis"] if meta.get("analysis") else []))
     body = wb.create_sheet("Input")
     inp = call_input or {}
     _pairs(body, [(k, v) for k, v in inp.items() if not _is_container(v)] or [("input", "none")])
@@ -176,6 +196,7 @@ def build_report(meta: dict, call_input: dict, output: str | None) -> bytes:
     _pairs(ws, head + [("", "")] + singles)
     ws.column_dimensions["A"].width = 24
     ws.column_dimensions["B"].width = 90
+    add_analysis(wb, meta.get("analysis"))
     out = io.BytesIO()
     wb.save(out)
     return out.getvalue()

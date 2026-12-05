@@ -7,6 +7,7 @@ import logging
 from pydantic import ValidationError
 
 from sage.providers.base import Done, TextDelta, ToolSpec, ToolUse
+from sage.runtime.analysis import analyze, tool_content
 from sage.runtime.context import WorkflowContext
 from sage.runtime.errors import RunCancelled, WorkflowFailed, WorkflowSuspended
 from sage.tasks.base import TaskContext
@@ -32,7 +33,8 @@ SYSTEM_PROMPT = ("You are DXC Sage, an assistant for SAP work. Use the provided 
 
 
 class AgentService:
-    def __init__(self, *, db, audit, settings, providers, workflows, setup, rfc, data_dir, usage, ssh=None, email=None, schedules=None, uploads=None, policies=None, clock=utcnow, poll_seconds=5):
+    def __init__(self, *, db, audit, settings, providers, workflows, setup, rfc, data_dir, usage, ssh=None, email=None, schedules=None, uploads=None, policies=None, clock=utcnow, poll_seconds=5, profiles=None):
+        self._profiles = profiles
         self._db, self._audit, self._settings, self._providers = db, audit, settings, providers
         self._workflows, self._setup, self._rfc, self._data_dir, self._usage = workflows, setup, rfc, data_dir, usage
         self._clock, self._poll, self._ssh, self._email, self._schedules, self._uploads, self._policies = clock, poll_seconds, ssh, email, schedules, uploads, policies
@@ -206,7 +208,7 @@ class AgentService:
                                 (run["chat_id"], run_id, json.dumps([context]), now))
             await t.execute("UPDATE runs SET status=?, error=?, ended_at=?, resume_at=NULL WHERE id=?", (status, error, now, run_id))
         run = await self._run(run_id)
-        if run["provider"] != "schedule":                      # scheduled runs have no chat and no tokens: not counted as a user request
+        if run["provider"] != "schedule" or run["tokens_in"] or run["tokens_out"]:
             await self._usage.record_run(run_id)
         await self._audit.write("run.end", "system", run_id, {"status": status, "error": error,
                                                               "tokens_in": run["tokens_in"], "tokens_out": run["tokens_out"]})
@@ -237,7 +239,7 @@ class AgentService:
         label = f"schedule:{sched['name']}" if sched else "schedule"
         use = {"id": f"schedule-{run_id}", "name": src["workflow"], "input": json.loads(src["input"])}
         try:
-            result = await self._execute(run_id, {**user, "username": label}, use, call)
+            result = await self._execute(run_id, {**user, "username": label}, use, call, scheduled=True)
         except WorkflowSuspended:
             return
         except RunCancelled:
@@ -348,7 +350,7 @@ class AgentService:
         for use in uses:
             existing = await self._db.fetchone("SELECT * FROM tool_calls WHERE run_id=? AND provider_call_id=?", (run_id, use["id"]))
             if existing and existing["status"] in ("ok", "error"):
-                results.append({"type": "tool_result", "tool_use_id": use["id"], "content": existing["output"] or "",
+                results.append({"type": "tool_result", "tool_use_id": use["id"], "content": tool_content(existing["output"] or "", existing["analysis"]),
                                 "is_error": existing["status"] == "error"})
             else:
                 results.append(await self._execute(run_id, user, use, existing))
@@ -387,7 +389,7 @@ class AgentService:
         if self._email:
             self._email.notify(workflow=workflow, event=event, tool_call_id=call_id, run_id=run_id, system=system, actor=actor, detail=detail, key=key, reminder_since=reminder_since)
 
-    async def _execute(self, run_id, user, use, existing):
+    async def _execute(self, run_id, user, use, existing, *, scheduled=False):
         name, actor = use["name"], user["username"]
         if existing:
             call_id = existing["id"]
@@ -401,6 +403,7 @@ class AgentService:
                 event["command"] = True
             await self._emit(run_id, "tool_start", event)
         status, output, label = "ok", "", ""
+        record = None
         started = not existing
         try:
             cls = self._workflows.get(name)
@@ -416,12 +419,13 @@ class AgentService:
                 self._mail(name, "started", call_id, run_id, label, actor)
             backoff = await self._settings.get("wait.backoff")
             max_wait = int(await self._settings.get("wait.max_wait"))
-            task_ctx = TaskContext(system["id"] if system else None, self._rfc, self._settings, binding, self._data_dir,
-                                   system["label"] if system else "", self._ssh, sid=system["sid"] if system else "", workflows=self._workflows,
-                                   uploads=self._uploads, user_id=user["id"], actor=actor, policies=self._policies)
-
             async def cancelled():
                 return bool((await self._run(run_id))["cancel_requested"])
+
+            task_ctx = TaskContext(system["id"] if system else None, self._rfc, self._settings, binding, self._data_dir,
+                                   system["label"] if system else "", self._ssh, sid=system["sid"] if system else "", workflows=self._workflows,
+                                   uploads=self._uploads, user_id=user["id"], actor=actor, policies=self._policies,
+                                   providers=self._providers, cancelled=cancelled)
 
             async def emit(t, d):
                 await self._emit(run_id, t, d)
@@ -431,8 +435,7 @@ class AgentService:
                                   is_cancelled=cancelled, emit=emit)
             out = await cls().run(ctx, data)
             output = out.model_dump_json()
-            if (state := cls.result_state(out)) and (decision := await self._result_mail(cls, name, call_id, state)) is not None:
-                self._mail(name, f"result:{state}", call_id, run_id, label, actor, getattr(out, "message", ""), key=decision[0], reminder_since=decision[1])
+            state = cls.result_state(out)
         except WorkflowSuspended as s:
             self._mail(name, "waiting", call_id, run_id, label, actor)
             await self._db.execute("UPDATE tool_calls SET status='waiting' WHERE id=?", (call_id,))
@@ -450,18 +453,92 @@ class AgentService:
         except Exception:  # noqa: BLE001
             log.exception("workflow %s crashed", name)
             status, output = "error", "Internal error while running the workflow."
-        await self._db.execute("UPDATE tool_calls SET status=?, output=?, ended_at=? WHERE id=?",
-                               (status, output, iso(self._clock()), call_id))
+        if status == "ok":
+            try:
+                record = await analyze(db=self._db, profiles=self._profiles, ctx=ctx, cls=cls, name=name,
+                                       call_id=call_id, scheduled=scheduled, data=data, out=out, output=output, at=iso(self._clock()))
+            except Exception:  # Analysis infrastructure failures must leave the workflow result intact.
+                log.exception("could not analyze call %s", call_id)
+
+        async with self._db.tx() as t:
+            await t.execute("UPDATE tool_calls SET status=?, output=?, ended_at=?, analysis=? WHERE id=?",
+                            (status, output, iso(self._clock()), json.dumps(record) if record else None, call_id))
+            if record:
+                await t.execute("UPDATE runs SET tokens_in=tokens_in+?, tokens_out=tokens_out+? WHERE id=?",
+                                (record["tokens_in"], record["tokens_out"], run_id))
+        if record:
+            await self._emit(run_id, "analysis", {"workflow": name, "status": record["status"]})
+        if status == "ok" and state and (decision := await self._result_mail(cls, name, call_id, state)) is not None:
+            self._mail(name, f"result:{state}", call_id, run_id, label, actor, getattr(out, "message", ""),
+                       key=decision[0], reminder_since=decision[1])
         await self._audit.write("tool.end", actor, run_id, {"workflow": name, "status": status})
         self._mail(name, "completed" if status == "ok" else "failed", call_id, run_id, label, actor, output if status != "ok" else "")
         await self._emit(run_id, "tool_end", {"workflow": name, "status": status})
-        return {"type": "tool_result", "tool_use_id": use["id"], "content": output, "is_error": status != "ok"}
+        return {"type": "tool_result", "tool_use_id": use["id"], "content": tool_content(output, record), "is_error": status != "ok"}
+
+    async def _close_interrupted_analysis(self, run, call, now):
+        """Finalize a finished workflow and close any open chat tool-use blocks."""
+        reason = "Interrupted by a server restart."
+        analysis = json.loads(call["analysis"])
+        analysis.update(status="interrupted", error=reason)
+        async with self._db.tx() as t:
+            await t.execute("UPDATE tool_calls SET status='ok', ended_at=?, analysis=? WHERE id=?",
+                            (now, json.dumps(analysis), call["id"]))
+            await t.execute("UPDATE tool_steps SET status='error', error=? WHERE tool_call_id=? "
+                            "AND name='agent_analyze' AND status='running'", (reason, call["id"]))
+            if run["provider"] not in ("command", "builtin", "schedule"):
+                last = await t.fetchone("SELECT role,content FROM messages WHERE run_id=? ORDER BY id DESC LIMIT 1",
+                                        (run["id"],))
+                if last and last["role"] == "assistant":
+                    results = []
+                    rows = await t.fetchall("SELECT * FROM tool_calls WHERE run_id=? ORDER BY id", (run["id"],))
+                    calls = {row["provider_call_id"]: row for row in rows}
+                    for use in json.loads(last["content"]):
+                        if use["type"] != "tool_use":
+                            continue
+                        row = calls.get(use["id"])
+                        status = row["status"] if row else None
+                        content = tool_content(row["output"] or "", row["analysis"]) if status in ("ok", "error") else reason
+                        results.append({"type": "tool_result", "tool_use_id": use["id"],
+                                        "content": content, "is_error": status != "ok"})
+                    if results:
+                        await t.execute("INSERT INTO messages(chat_id,run_id,role,content,created_at) VALUES(?,?,'user',?,?)",
+                                        (run["chat_id"], run["id"], json.dumps(results), now))
+        user = await self._db.fetchone("SELECT username FROM users WHERE id=?", (run["user_id"],))
+        system = await self._db.fetchone("SELECT label FROM systems WHERE id=?", (call["system_id"],))
+        actor, label = user["username"], system["label"] if system else ""
+        if run["provider"] == "schedule":
+            schedule = await self._db.fetchone("SELECT name FROM schedules WHERE chat_id=?", (run["chat_id"],))
+            actor = f"schedule:{schedule['name']}" if schedule else "schedule"
+        name, call_id, run_id = call["workflow"], call["id"], run["id"]
+        cls = self._workflows.get(name)
+        if cls:
+            try:
+                out = cls.Output.model_validate_json(call["output"])
+                state = cls.result_state(out)
+                if state and (decision := await self._result_mail(cls, name, call_id, state)) is not None:
+                    self._mail(name, f"result:{state}", call_id, run_id, label, actor, getattr(out, "message", ""),
+                               key=decision[0], reminder_since=decision[1])
+            except Exception:
+                log.exception("could not restore result notification for call %s", call_id)
+        self._mail(name, "completed", call_id, run_id, label, actor)
+        await self._audit.write("tool.end", actor, run_id, {"workflow": name, "status": "ok"})
+        await self._emit(run_id, "analysis", {"workflow": name, "status": "interrupted"})
+        await self._emit(run_id, "tool_end", {"workflow": name, "status": "ok"})
+        await self._finish(run_id, "done")
 
     # ---- restart and scheduling ----
     async def recover_on_startup(self):
         now = iso(self._clock())
-        for r in await self._db.fetchall("SELECT id,status FROM runs WHERE status IN ('running','waiting')"):
+        for r in await self._db.fetchall("SELECT * FROM runs WHERE status IN ('running','waiting')"):
             if r["id"] in self._tasks:
+                continue
+            analysis_call = await self._db.fetchone(
+                "SELECT * FROM tool_calls WHERE run_id=? ORDER BY id DESC LIMIT 1",
+                (r["id"],))
+            record = json.loads(analysis_call["analysis"]) if analysis_call and analysis_call["analysis"] else {}
+            if record.get("status") == "running" or record.get("error") == "Interrupted by a server restart.":
+                await self._close_interrupted_analysis(r, analysis_call, now)
                 continue
             call = await self._db.fetchone("SELECT workflow FROM tool_calls WHERE run_id=? AND status IN ('running','waiting')", (r["id"],))
             cls = self._workflows.get(call["workflow"]) if call else None

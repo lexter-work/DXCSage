@@ -21,6 +21,8 @@ class ChangeOutput(BaseModel):
 
 
 class SapUserRoleChange(Workflow):
+    analysis_tier = "standard"
+    analysis_advice = "Compare the applied role changes with the request and name failures that need follow-up."
     name = "sap_user_role_change"
     slash_command = True
     slash_review = "sap_user_role_review"

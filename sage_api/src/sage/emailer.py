@@ -1,7 +1,7 @@
 """Email groups, the workflow-to-group rules, and the sending of state emails over SMTP (settings in the DB).
 
-An email says only which workflow ran on which system, who asked, the state, and for a failure the error text. It never
-contains workflow results, because groups may hold people outside Sage.
+An email says which workflow ran on which system, who asked, the state, and for a failure the error text. Instant
+rules can opt in to agent findings on completion and result events. Groups may include people outside Sage.
 
 A rule sends instantly or collects the events into an hourly or daily digest. A result state that lasts (an ERROR that a
 schedule keeps finding) is mailed when it appears and again as a reminder, if the workflow lists it in `reminder_states`."""
@@ -20,6 +20,7 @@ log = logging.getLogger("sage.email")
 ADDRESS = re.compile(r"^[^@\s,;<>\"]{1,64}@[^@\s,;<>\"]{1,190}\.[^@\s,;<>\"]{2,24}$")
 BASE_EVENTS = {"started": "Started", "waiting": "Waiting (a long run paused)", "completed": "Completed", "failed": "Failed", "cancelled": "Cancelled"}
 MODES = ("instant", "hourly", "daily")
+FINDINGS_LIMIT = 4000
 
 
 class EmailError(Exception):
@@ -118,8 +119,11 @@ class EmailService:
 
     # ---- rules: which groups get which events of a workflow, instantly or as a digest ----
     async def rules(self, workflow) -> list[dict]:
-        rows = await self._db.fetchall("SELECT group_id,events,mode FROM workflow_notifications WHERE workflow=? ORDER BY group_id", (workflow,))
-        return [{"group_id": r["group_id"], "events": json.loads(r["events"]), "mode": r["mode"]} for r in rows]
+        rows = await self._db.fetchall(
+            "SELECT group_id,events,mode,include_analysis FROM workflow_notifications WHERE workflow=? ORDER BY group_id",
+            (workflow,))
+        return [{"group_id": r["group_id"], "events": json.loads(r["events"]), "mode": r["mode"],
+                 "include_analysis": bool(r["include_analysis"])} for r in rows]
 
     async def set_rules(self, workflow, rules: list[dict], actor):
         allowed = event_catalog(self._workflows[workflow])
@@ -127,14 +131,18 @@ class EmailService:
         for r in rules:
             events = [e for e in r["events"] if e in allowed]
             if events:
-                clean[int(r["group_id"])] = (events, r.get("mode") if r.get("mode") in MODES else "instant")
+                mode = r.get("mode") if r.get("mode") in MODES else "instant"
+                clean[int(r["group_id"])] = (events, mode, mode == "instant" and bool(r.get("include_analysis")))
         async with self._db.tx() as t:
             await t.execute("DELETE FROM workflow_notifications WHERE workflow=?", (workflow,))
-            for gid, (events, mode) in clean.items():
+            for gid, (events, mode, include) in clean.items():
                 if not await t.fetchone("SELECT id FROM email_groups WHERE id=?", (gid,)):
                     raise EmailError(f"Group {gid} does not exist.")
-                await t.execute("INSERT INTO workflow_notifications(workflow,group_id,events,mode) VALUES(?,?,?,?)", (workflow, gid, json.dumps(events), mode))
-        await self._audit.write("email.rules_save", actor, detail={"workflow": workflow, "rules": {str(k): {"events": v[0], "mode": v[1]} for k, v in clean.items()}})
+                await t.execute("INSERT INTO workflow_notifications(workflow,group_id,events,mode,include_analysis) VALUES(?,?,?,?,?)",
+                                (workflow, gid, json.dumps(events), mode, int(include)))
+        await self._audit.write("email.rules_save", actor, detail={"workflow": workflow, "rules": {
+            str(gid): {"events": events, "mode": mode, "include_analysis": include}
+            for gid, (events, mode, include) in clean.items()}})
 
     # ---- sending ----
     async def _config(self) -> dict | None:
@@ -181,10 +189,18 @@ class EmailService:
         label = event_catalog(self._workflows[workflow]).get(event, event)
         return f"{label} (reminder: still in this state since {reminder_since})" if reminder_since else label
 
+    async def _findings(self, tool_call_id, event):
+        if event != "completed" and not event.startswith("result:"):
+            return None
+        row = await self._db.fetchone("SELECT analysis FROM tool_calls WHERE id=?", (tool_call_id,))
+        analysis = json.loads(row["analysis"]) if row and row["analysis"] else None
+        return analysis if analysis and analysis["status"] in ("done", "unchanged") else None
+
     async def _notify(self, workflow, event, tool_call_id, run_id, system, actor, detail, key, reminder_since):
         try:
             rows = await self._db.fetchall(
-                "SELECT n.group_id,n.events,n.mode,g.name FROM workflow_notifications n JOIN email_groups g ON g.id=n.group_id WHERE n.workflow=?", (workflow,))
+                "SELECT n.group_id,n.events,n.mode,n.include_analysis,g.name "
+                "FROM workflow_notifications n JOIN email_groups g ON g.id=n.group_id WHERE n.workflow=?", (workflow,))
             hit = [r for r in rows if event in json.loads(r["events"])]
             if not hit:
                 return
@@ -196,7 +212,16 @@ class EmailService:
                 except Exception:  # noqa: BLE001 - this event of this call is already waiting for the digest
                     pass
             instant = [r for r in hit if r["mode"] == "instant"]
-            people = sorted({m["email"] for r in instant for m in await self._db.fetchall("SELECT email FROM email_group_members WHERE group_id=?", (r["group_id"],))})
+            if not instant:
+                return
+            findings = await self._findings(tool_call_id, event) if any(r["include_analysis"] for r in instant) else None
+            plain, full = set(), set()
+            for rule in instant:
+                members = await self._db.fetchall("SELECT email FROM email_group_members WHERE group_id=?", (rule["group_id"],))
+                recipients = full if findings and rule["include_analysis"] else plain
+                recipients.update(member["email"] for member in members)
+            plain.difference_update(full)
+            people = plain | full
             if not people:
                 return
             try:
@@ -204,15 +229,26 @@ class EmailService:
                                        (tool_call_id, run_id, workflow, event, ", ".join(r["name"] for r in instant), len(people), iso(self._clock()), key))
             except Exception:  # noqa: BLE001 - the same event of the same call was already sent (a restart replayed it)
                 return
-            body = "\n".join([f"Workflow: {workflow}", f"System: {system or '-'}", f"Requested by: {actor or '-'}", f"State: {label}", f"Run: {run_id}", f"Time: {iso(self._clock())}",
-                              *([f"Detail: {_clean(detail, 500)}"] if detail else []), "", "This message states the state only. Open DXC Sage for the result."])
+            head = [f"Workflow: {workflow}", f"System: {system or '-'}", f"Requested by: {actor or '-'}",
+                    f"State: {label}", f"Run: {run_id}", f"Time: {iso(self._clock())}",
+                    *([f"Detail: {_clean(detail, 500)}"] if detail else []), ""]
+            messages = []
+            if plain:
+                messages.append(("\n".join([*head, "This message states the state only. Open DXC Sage for the result."]), sorted(plain)))
+            if full:
+                text = findings["text"][:FINDINGS_LIMIT]
+                footer = ("Open DXC Sage for the full analysis." if len(findings["text"]) > FINDINGS_LIMIT
+                          else "Open DXC Sage for the result.")
+                heading = f"Agent analysis by {findings['agent']} (AI-generated, verify before you act):"
+                messages.append(("\n".join([*head, heading, "", text, "", footer]), sorted(full)))
             subject = f"[DXC Sage] {'Reminder: ' if reminder_since else ''}{workflow} on {system or '-'}: {self._label(workflow, event)}"
-            try:
-                await self._deliver(subject, body, people)
-                status, error = "sent", ""
-            except Exception as e:  # noqa: BLE001
-                status, error = "failed", _clean(str(e), 300)
-                log.warning("email for %s %s failed: %s", workflow, event, error)
+            status, error = "sent", ""
+            for body, recipients in messages:
+                try:
+                    await self._deliver(subject, body, recipients)
+                except Exception as e:  # noqa: BLE001
+                    status, error = "failed", _clean(str(e), 300)
+                    log.warning("email for %s %s failed: %s", workflow, event, error)
             await self._db.execute("UPDATE email_log SET status=?, error=? WHERE tool_call_id=? AND event=?", (status, error, tool_call_id, event))
             await self._audit.write("email.send", "system", run_id, {"workflow": workflow, "event": event, "groups": [r["name"] for r in instant], "recipients": len(people), "status": status})
         except Exception:  # noqa: BLE001

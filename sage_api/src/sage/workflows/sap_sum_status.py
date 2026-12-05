@@ -34,6 +34,8 @@ class SumOutput(BaseModel):
 
 
 class SapSumStatus(Workflow):
+    analysis_tier = "light"
+    analysis_advice = "State the current SUM phase and whether an operator must act now, with the reason."
     name = "sap_sum_status"
     slash_command = True
     description = ("Read the state of the SAP Software Update Manager (SUM) session on a registered system: RUNNING, WAITING_INPUT, ERROR, "
@@ -49,6 +51,10 @@ class SapSumStatus(Workflow):
     @classmethod
     def result_state(cls, output):
         return output.state
+
+    @classmethod
+    def analysis_fingerprint(cls, output):
+        return f"{output.state}|{output.phase}"      # SUM stays RUNNING across phases; findings name the phase
 
     async def run(self, ctx, data: SystemInput) -> SumOutput:
         p = await ctx.task(PollSum, PollIn())

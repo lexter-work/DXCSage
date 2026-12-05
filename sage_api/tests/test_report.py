@@ -1,9 +1,11 @@
 import io
 import json
 
+import pytest
 from openpyxl import load_workbook
 
 from sage.report import build_report
+from sage.reports import build
 from tests.conftest import login_admin
 
 META = {"workflow": "sap_addon_uninstall_guide", "call_id": 7, "run_id": 3, "status": "ok", "system": "Test (TS3, client 100)",
@@ -16,6 +18,21 @@ OUT = {"system": "TS3", "executed": True, "note": "=HYPERLINK(\"http://x\")",
 def sheets(data):
     wb = load_workbook(io.BytesIO(data))
     return wb, {ws.title: [[c.value for c in row] for row in ws.iter_rows()] for ws in wb.worksheets}
+
+
+@pytest.mark.parametrize("workflow", ["sap_user_sod_check", "no_layout_wf"])
+def test_agent_analysis_has_its_own_text_only_sheet(workflow):
+    findings = "=1+1 is not a formula"
+    analysis = {"status": "done", "agent": "Reviewer", "provider": "anthropic", "model": "claude-opus-5-5",
+                "at": "2026-12-05T10:00:00Z", "text": f"{findings}\nSecond line"}
+    output = json.dumps({"system": "TS3"})
+    meta = {**META, "workflow": workflow}
+    wb, values = sheets(build(workflow, {**meta, "analysis": analysis}, {}, output))
+    assert "Reviewer" in [row[1] for row in values["Analysis"]]
+    cell = next(c for row in wb["Analysis"].iter_rows() for c in row if c.value == findings)
+    assert cell.data_type == "s"
+    plain, _ = sheets(build(workflow, meta, {}, output))
+    assert "Analysis" not in plain.sheetnames
 
 
 def test_every_part_of_a_result_gets_a_sheet_and_text_never_runs_as_a_formula():

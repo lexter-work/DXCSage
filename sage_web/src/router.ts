@@ -13,6 +13,7 @@ export const router = createRouter({
     { path: '/admin/users', component: () => import('./pages/admin/Users.vue'), meta: admin },
     { path: '/admin/systems', component: () => import('./pages/admin/Systems.vue'), meta: admin },
     { path: '/admin/workflows', component: () => import('./pages/admin/Workflows.vue'), meta: admin },
+    { path: '/admin/agents', component: () => import('./pages/admin/Agents.vue'), meta: admin },
     { path: '/admin/workflows/:name/:systemId', component: () => import('./pages/admin/WorkflowSetup.vue'), meta: admin },
     { path: '/admin/policies', component: () => import('./pages/admin/Policies.vue'), meta: admin },
     { path: '/admin/schedules', component: () => import('./pages/admin/Schedules.vue'), meta: admin },

@@ -4,6 +4,8 @@ from sage.workflows.base import Workflow
 
 
 class SapRecordPolicyReview(Workflow):
+    analysis_tier = "light"
+    analysis_advice = "Confirm what was recorded and name anything that looks incomplete."
     name = "sap_record_policy_review"
     slash_command = True
     slash_admin_only = True

@@ -1,3 +1,4 @@
+import json
 from abc import ABC, abstractmethod
 from typing import ClassVar
 
@@ -21,6 +22,15 @@ class SettingSpec(BaseModel):
 
 class Workflow(ABC):
     """The tool the model calls once. Runs fixed steps by calling shared tasks."""
+    analysis_advice: ClassVar[str] = ""                # what an analysis agent of this workflow should cover (shown to the admin, sent to the model)
+    analysis_tier: ClassVar[str] = "standard"          # suggested model strength: light, standard or deep
+
+    @classmethod
+    def analysis_fingerprint(cls, output) -> str:
+        """Two scheduled results with the same fingerprint are analyzed once. Override to leave out volatile fields."""
+        state = cls.result_state(output)
+        return state if state is not None else json.dumps(output.model_dump(mode="json"), sort_keys=True)
+
     name: ClassVar[str]
     description: ClassVar[str]
     Input: ClassVar[type[BaseModel]]

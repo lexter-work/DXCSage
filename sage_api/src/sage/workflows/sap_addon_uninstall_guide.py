@@ -60,6 +60,8 @@ def _any(field, values):
 
 
 class SapAddonUninstallGuide(Workflow):
+    analysis_tier = "deep"
+    analysis_advice = "Judge the uninstall risk of each component, name blockers first, and give the order of next steps."
     name = "sap_addon_uninstall_guide"
     slash_command = True
     description = ("For up to 10 software components (add-ons) of a registered SAP system, report whether SAINT allows the "

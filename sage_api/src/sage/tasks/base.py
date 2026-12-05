@@ -24,6 +24,8 @@ class TaskContext:
     actor: str = ""
     policies: Any = None       # PolicyService
     workflows: Any = None      # {name: Workflow class}; set for real runs so a workflow can inspect the installed ones
+    providers: Any = None
+    cancelled: Any = None
 
 
 class Task(ABC):

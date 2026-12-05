@@ -31,6 +31,8 @@ class AuthReqOutput(BaseModel):
 
 
 class SapAuthRequirements(Workflow):
+    analysis_tier = "standard"
+    analysis_advice = "Point out missing or very broad authorizations and say what to request from the security team."
     name = "sap_auth_requirements"
     slash_command = True
     description = ("List every SAP authorization object and value the RFC user needs on a registered system, for all installed "

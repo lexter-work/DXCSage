@@ -24,7 +24,7 @@ CREATE TABLE IF NOT EXISTS run_events(
 CREATE TABLE IF NOT EXISTS tool_calls(
   id INTEGER PRIMARY KEY, run_id INTEGER NOT NULL REFERENCES runs(id), provider_call_id TEXT NOT NULL,
   workflow TEXT NOT NULL, system_id INTEGER, input TEXT NOT NULL, output TEXT,
-  status TEXT NOT NULL, started_at TEXT NOT NULL, ended_at TEXT);
+  status TEXT NOT NULL, started_at TEXT NOT NULL, ended_at TEXT, analysis TEXT);
 CREATE TABLE IF NOT EXISTS tool_steps(
   id INTEGER PRIMARY KEY, tool_call_id INTEGER NOT NULL REFERENCES tool_calls(id),
   seq INTEGER NOT NULL, kind TEXT NOT NULL, attempt INTEGER NOT NULL DEFAULT 0,
@@ -76,9 +76,17 @@ CREATE TABLE IF NOT EXISTS email_groups(
 CREATE TABLE IF NOT EXISTS email_group_members(
   id INTEGER PRIMARY KEY, group_id INTEGER NOT NULL REFERENCES email_groups(id) ON DELETE CASCADE,
   email TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', UNIQUE(group_id, email));
+CREATE TABLE IF NOT EXISTS agents(
+  id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE, provider TEXT NOT NULL, model TEXT NOT NULL,
+  instructions TEXT NOT NULL DEFAULT '', max_tokens INTEGER NOT NULL, disabled INTEGER NOT NULL DEFAULT 0,
+  created_by TEXT NOT NULL, created_at TEXT NOT NULL, updated_by TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS workflow_agents(
+  workflow TEXT PRIMARY KEY, agent_id INTEGER NOT NULL REFERENCES agents(id),
+  on_runs INTEGER NOT NULL DEFAULT 0, on_schedules INTEGER NOT NULL DEFAULT 0,
+  updated_by TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS workflow_notifications(
   workflow TEXT NOT NULL, group_id INTEGER NOT NULL REFERENCES email_groups(id) ON DELETE CASCADE,
-  events TEXT NOT NULL, mode TEXT NOT NULL DEFAULT 'instant', PRIMARY KEY(workflow, group_id));
+  events TEXT NOT NULL, mode TEXT NOT NULL DEFAULT 'instant', include_analysis INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(workflow, group_id));
 CREATE TABLE IF NOT EXISTS email_digest(
   id INTEGER PRIMARY KEY, group_id INTEGER NOT NULL, mode TEXT NOT NULL, tool_call_id INTEGER NOT NULL, event TEXT NOT NULL, workflow TEXT NOT NULL,
   system TEXT NOT NULL DEFAULT '', actor TEXT NOT NULL DEFAULT '', run_id INTEGER NOT NULL, label TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL,

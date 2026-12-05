@@ -24,6 +24,7 @@ class Rule(BaseModel):
     group_id: int
     events: list[str]
     mode: Literal["instant", "hourly", "daily"] = "instant"
+    include_analysis: bool = False
 
 
 class Rules(BaseModel):

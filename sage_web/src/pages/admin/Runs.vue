@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { get } from '../../api'
+import AnalysisBlock from '../../components/AnalysisBlock.vue'
 import DataTable from '../../components/DataTable.vue'
 import Drawer from '../../components/Drawer.vue'
 import StatusPill from '../../components/StatusPill.vue'
@@ -34,6 +35,7 @@ onMounted(load)
           <pre>{{ c.input }}</pre>
           <div v-for="s in c.steps" :key="s.id" class="muted mono" style="margin-top:6px">{{ s.seq }} · {{ s.kind }} · {{ s.name }} · {{ s.status }}<span v-if="s.error"> · {{ s.error }}</span></div>
           <pre v-if="c.output">{{ c.output }}</pre>
+          <AnalysisBlock v-if="c.analysis" :analysis="c.analysis" />
         </div>
         <div v-if="!detail.tool_calls.length" class="muted">No workflow calls in this run.</div>
       </template>

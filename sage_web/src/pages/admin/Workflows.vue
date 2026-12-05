@@ -10,6 +10,7 @@ const catalog = reactive({
 <script setup lang="ts">
 import { useRouter } from 'vue-router'
 import { get, post, put } from '../../api'
+import AgentPanel from '../../components/AgentPanel.vue'
 import Drawer from '../../components/Drawer.vue'
 import PageSplit from '../../components/PageSplit.vue'
 import StatusPill from '../../components/StatusPill.vue'
@@ -19,7 +20,7 @@ import { workflowLabel } from '../../workflow-label'
 type System = { id: number; label: string; sid: string; status: string }
 type Binding = { system_id: number; status: string; health: string }
 type Workflow = { name: string; description: string; enabled: boolean; durable: boolean; needs_system: boolean; bindings: Binding[] }
-type Rule = { events: string[]; mode: string }
+type Rule = { events: string[]; mode: string; include_analysis?: boolean }
 type NotificationData = { rules: (Rule & { group_id: number })[]; events: { key: string; label: string }[] }
 type EmailGroup = { id: number; name: string; members: number }
 
@@ -122,7 +123,7 @@ async function openNotif(workflow: Workflow) {
     ])
     allGroups.value = groups
     const sel: Record<number, Rule> = {}
-    for (const x of r.rules) sel[x.group_id] = { events: [...x.events], mode: x.mode }
+    for (const x of r.rules) sel[x.group_id] = { events: [...x.events], mode: x.mode, include_analysis: x.include_analysis }
     nf.value = { name: workflow.name, events: r.events, sel }
   } catch (e) { toast(e) }
   finally { busy.value = null }
@@ -234,6 +235,7 @@ onMounted(load)
           </ul>
           <p v-else class="muted setup-note">Register a SAP system to start setup.</p>
         </section>
+        <AgentPanel :key="selected.name" :workflow="selected.name" />
       </article>
       <div v-else class="panel catalog-empty" role="status">
         <p v-if="loading" class="muted">Loading workflows…</p>
@@ -259,7 +261,7 @@ onMounted(load)
 
     <Drawer :open="!!nf" :title="nf ? `Email notifications · ${workflowLabel(nf.name)}` : ''" @close="nf = null">
       <template v-if="nf">
-        <div class="callout info"><span>Tag the groups that get an email when this workflow changes state, and choose which states. Groups are made on the <router-link to="/admin/email">Email groups</router-link> page. Emails state the system, who asked and the state, never results.</span></div>
+        <div class="callout info"><span>Choose which groups receive workflow updates and when. Instant rules can include agent findings on completion and result events. Manage groups on the <router-link to="/admin/email">Email groups</router-link> page.</span></div>
         <p v-if="!allGroups.length" class="muted">No email group exists yet.</p>
         <div class="notif">
           <div v-for="g in allGroups" :key="g.id" class="row">
@@ -267,6 +269,15 @@ onMounted(load)
             <div v-if="nf.sel[g.id]" class="evs">
               <label v-for="e in nf.events" :key="e.key" class="chk"><input type="checkbox" :checked="nf.sel[g.id].events.includes(e.key)" @change="toggleEvent(g.id, e.key)"> {{ e.label }}</label>
               <label class="lbl" style="flex-basis:100%">Send<select v-model="nf.sel[g.id].mode" class="field"><option value="instant">Immediately</option><option value="hourly">As an hourly digest</option><option value="daily">As a daily digest</option></select></label>
+              <template v-if="nf.sel[g.id].mode === 'instant'">
+                <label class="chk" style="flex-basis:100%">
+                  <input v-model="nf.sel[g.id].include_analysis" type="checkbox" :aria-describedby="`analysis-email-warning-${g.id}`">
+                  Include analysis
+                </label>
+                <p :id="`analysis-email-warning-${g.id}`" class="help" style="flex-basis:100%;margin:0">
+                  This group may include external recipients. Findings can contain SAP user names, roles and errors.
+                </p>
+              </template>
             </div>
           </div>
         </div>

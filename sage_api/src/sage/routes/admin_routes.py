@@ -1,5 +1,6 @@
 import csv
 import io
+import json
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import PlainTextResponse
@@ -81,6 +82,7 @@ async def run_detail(run_id: int, request: Request, admin: dict = Depends(admin_
         raise HTTPException(404, "run_not_found")
     calls = await db.fetchall("SELECT * FROM tool_calls WHERE run_id=? ORDER BY id", (run_id,))
     for c in calls:
+        c["analysis"] = json.loads(c["analysis"]) if c["analysis"] else None
         c["steps"] = await db.fetchall("SELECT * FROM tool_steps WHERE tool_call_id=? ORDER BY seq, attempt", (c["id"],))
     return {"run": run, "tool_calls": calls}
 

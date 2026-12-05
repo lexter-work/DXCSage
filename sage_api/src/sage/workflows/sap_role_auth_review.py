@@ -37,6 +37,8 @@ async def policy_args(ctx, raw, policy, extra: str | None) -> list[dict]:
 
 
 class SapRoleAuthReview(Workflow):
+    analysis_tier = "deep"
+    analysis_advice = "Rank the policy and segregation of duties risks of the requested authorization changes."
     name = "sap_role_auth_review"
     slash_command = True
     description = ("Review a request to change role authorizations (add, remove or modify an authorization value or an organization-level value such as $BUKRS, or remove a transaction "

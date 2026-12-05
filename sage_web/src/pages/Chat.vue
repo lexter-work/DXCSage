@@ -4,6 +4,7 @@ import { del, get, patch, post } from '../api'
 import { BUILTIN_COMMANDS, commandSuggestions, parseCommand, type Command, type CommandSuggestion } from '../commands'
 import { applyEvent, buildItems, type Item, type Msg, type RunDetail, type ToolItem } from '../messages'
 import { layout, toggleThreads, setThreadsCollapsed } from '../layout'
+import AnalysisBlock from '../components/AnalysisBlock.vue'
 import ConfirmModal from '../components/ConfirmModal.vue'
 import StatusPill from '../components/StatusPill.vue'
 import Icon from '../components/Icon.vue'
@@ -30,6 +31,7 @@ const boundary = computed(() => {
 watch(() => boundary.value?.id, () => { showEarlier.value = false })
 const visibleItems = computed(() => showEarlier.value || !boundary.value ? items.value : items.value.slice(boundary.value.index))
 const confirmDel = ref<any | null>(null), runInfo = ref<Record<number, RunDetail>>({})
+const runInfoRequests = new Map<number, symbol>()
 const thopen = ref(false), listEl = ref<HTMLElement | null>(null), openBtn = ref<HTMLElement | null>(null)
 const now = ref(Date.now())
 let es: EventSource | null = null, lastEvent = 0, retry: number | undefined, tick: number | undefined, messages: Msg[] = []
@@ -45,6 +47,9 @@ const dur = (a?: string | null, b?: string | null) => {
 const stepMs = (ms?: number) => ms == null ? '' : ms < 60000 ? `${(ms / 1000).toFixed(1)}s` : `${Math.round(ms / 60000)}m`
 const k = (n: number) => n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n)
 const tokens = (it: ToolItem) => { const r = it.runId != null ? runInfo.value[it.runId]?.run : null; return r ? `${k(r.tokens_in)} / ${k(r.tokens_out)}` : '—' }
+const analysisOf = (it: ToolItem) => it.runId != null
+  ? runInfo.value[it.runId]?.tool_calls.find(c => c.id === it.callId)?.analysis
+  : null
 
 const dotOf = (s?: string) => s === 'waiting' || s === 'running' ? 'warn' : s === 'done' ? 'ok' : s === 'failed' ? 'bad' : 'off'
 const subOf = (c: any) => `${{ waiting: 'Waiting for a workflow', running: 'Running', done: 'Done', failed: 'Failed', cancelled: 'Cancelled' }[c.last_run_status as string] ?? 'No messages yet'} · ${c.model}`
@@ -56,7 +61,16 @@ const groups = computed(() => {
 
 async function loadChats() { chats.value = await get('api/chats') }
 async function loadRunInfo(id: number) {
-  try { runInfo.value[id] = await get(`api/runs/${id}`) } catch { return /* run info is a nicety */ }
+  const request = Symbol()
+  runInfoRequests.set(id, request)
+  try {
+    const detail = await get<RunDetail>(`api/runs/${id}`)
+    if (runInfoRequests.get(id) !== request) return
+    runInfo.value[id] = detail
+  } catch { return /* run info is a nicety */ }
+  finally {
+    if (runInfoRequests.get(id) === request) runInfoRequests.delete(id)
+  }
   // Live cards come from events, which carry no system; match them to the stored calls in order.
   const calls = runInfo.value[id].tool_calls
   items.value.filter((i): i is ToolItem => i.kind === 'tool' && i.id.startsWith('live-') && i.runId === id)
@@ -91,7 +105,8 @@ function attach(runId: number, after = 0) {
     }
     applyEvent(items.value, ev)
     for (const it of items.value) if (it.kind === 'tool' && it.runId == null) it.runId = runId
-    if (['tool_start', 'tool_end', 'waiting'].includes(ev.type)) loadRunInfo(runId)
+    if (['tool_start', 'tool_end', 'waiting', 'analysis'].includes(ev.type)
+        || (ev.type === 'tool_step' && ev.data.task === 'agent_analyze' && ev.data.status === 'running')) loadRunInfo(runId)
   }
   // EventSource reconnects with Last-Event-ID, not our ?after=, so reopen by hand.
   es.onerror = () => { if (activeRun.value === runId) { es?.close(); retry = window.setTimeout(() => attach(runId, lastEvent), 1000) } }
@@ -311,6 +326,7 @@ onBeforeUnmount(() => { closeStream(); clearInterval(tick); window.removeEventLi
               </li>
             </ol>
             <p v-else-if="it.status === 'running'" class="d0 muted">Starting the workflow.</p>
+            <AnalysisBlock v-if="analysisOf(it)" :analysis="analysisOf(it)!" />
             <div v-if="it.callId && (it.status === 'ok' || it.status === 'error')" class="rowx" style="padding:0 16px 10px"><a class="btn sm" :href="`api/tool-calls/${it.callId}/report.xlsx`" download>Download report (.xlsx)</a><span class="help">Input, result and status of this call.</span></div>
             <details class="io"><summary><Icon name="chev" />Input sent to the workflow</summary><pre>{{ JSON.stringify(it.input, null, 2) }}</pre></details>
             <details v-if="it.output" class="io" :open="it.command || undefined"><summary><Icon name="chev" />{{ it.command ? (it.isError ? 'Command error' : 'Command result') : (it.isError ? 'Error returned to the model' : 'Result returned to the model') }}</summary><pre>{{ it.output }}</pre></details>

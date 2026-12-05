@@ -9,7 +9,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
-from sage.report import _cell, _is_container, _label, _Names, _Parts, _pairs, _put, _widths, _write
+from sage.report import _cell, _is_container, _label, _Names, _Parts, _pairs, _put, _widths, _write, add_analysis
 
 RED, AMBER, GREEN = "B3261E", "8A5A00", "1E6B34"
 TONES = {**dict.fromkeys(("CRITICAL", "ERROR", "FAILED", "FAIL", "HIGH", "POSSIBLE_HANG", "PROCESS_DEAD", "BLOCKED", "NOT READY", "MISSING", "NO", "NEW", "NOT UNINSTALLABLE"), RED),
@@ -41,7 +41,7 @@ class Report:
         self.wb = Workbook()
         self.summary = self.wb.active
         self.summary.title = "Summary"
-        self.names = _Names(["Summary", "Input", "Other values"])
+        self.names = _Names(["Summary", "Input", "Other values"] + (["Analysis"] if meta.get("analysis") else []))
         self._items: list[tuple] = []
         self._used: set[str] = set()
 
@@ -165,6 +165,7 @@ class Report:
                 extra.add(f"input.{k}", v)
         for path, sheet in extra.sheets.items():
             _write(self.wb, self.names, path, sheet)
+        add_analysis(self.wb, self.meta.get("analysis"))
         out = io.BytesIO()
         self.wb.save(out)
         return out.getvalue()

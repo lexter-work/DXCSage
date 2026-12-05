@@ -30,6 +30,8 @@ async def policy_args(ctx, raw, extra: str | None) -> list[dict]:
 
 
 class SapUserRoleReview(Workflow):
+    analysis_tier = "deep"
+    analysis_advice = "Rank the risks of the requested role assignments and say which ones need approval."
     name = "sap_user_role_review"
     slash_command = True
     description = ("Review a request to assign or unassign roles for SAP users before anyone changes anything: checks that the "

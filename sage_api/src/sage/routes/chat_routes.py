@@ -187,8 +187,9 @@ async def run_info(run_id: int, request: Request, user: dict = Depends(current_u
     run = await _own_run(svc, run_id, user)
     output = ",output" if run["provider"] == "command" else ""
     calls = await svc.db.fetchall(
-        f"SELECT id,provider_call_id,workflow,system_id,status,started_at,ended_at{output} FROM tool_calls WHERE run_id=? ORDER BY id", (run_id,))
+        f"SELECT id,provider_call_id,workflow,system_id,status,started_at,ended_at,analysis{output} FROM tool_calls WHERE run_id=? ORDER BY id", (run_id,))
     for c in calls:
+        c["analysis"] = json.loads(c["analysis"]) if c["analysis"] else None
         c["steps"] = await svc.db.fetchall(
             "SELECT seq,kind,attempt,name,status,created_at FROM tool_steps WHERE tool_call_id=? AND kind IN ('task','poll') ORDER BY seq,attempt",
             (c["id"],))
@@ -215,9 +216,12 @@ async def report(call_id: int, request: Request, user: dict = Depends(current_us
     except ValueError:
         call_input = {}
     meta = {"workflow": call["workflow"], "call_id": call_id, "run_id": run["id"], "status": call["status"], "started_at": call["started_at"], "ended_at": call["ended_at"],
-            "system": f"{sys_['label']} ({sys_['sid']}, client {sys_['client']})" if sys_ else "", "requested_by": owner["username"] if owner else ""}
+            "system": f"{sys_['label']} ({sys_['sid']}, client {sys_['client']})" if sys_ else "", "requested_by": owner["username"] if owner else "",
+            "analysis": json.loads(call["analysis"]) if call["analysis"] else None}
     await svc.audit.write("report.download", user["username"], run["id"], {"tool_call_id": call_id, "workflow": call["workflow"]})
-    return Response(build_report(call["workflow"], meta, call_input if isinstance(call_input, dict) else {}, call["output"]),
+    report_bytes = await asyncio.to_thread(build_report, call["workflow"], meta,
+                                           call_input if isinstance(call_input, dict) else {}, call["output"])
+    return Response(report_bytes,
                     media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     headers={"Content-Disposition": f'attachment; filename="sage-{call["workflow"].replace("_", "-")}-{call_id}.xlsx"'})
 

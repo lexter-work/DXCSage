@@ -25,6 +25,8 @@ class ObsoleteOutput(BaseModel):
 
 
 class SapObsoleteTcodes(Workflow):
+    analysis_tier = "standard"
+    analysis_advice = "Summarize which roles hold obsolete transaction codes and what to replace first."
     name = "sap_obsolete_tcodes"
     slash_command = True
     description = ("Find obsolete transaction codes in the role menus of a registered SAP system (SU25 step 2D, report "

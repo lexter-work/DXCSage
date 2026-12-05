@@ -77,7 +77,7 @@ onMounted(load)
         <label class="lbl">Name<input v-model="sel.name" class="field" maxlength="60"></label>
         <label class="lbl">Description<input v-model="sel.description" class="field" maxlength="300"></label>
         <h3>Members ({{ sel.members.length }})</h3>
-        <div class="callout info"><span>Emails are sent as a blind copy, so members cannot see each other. An email states only the workflow, the system, who asked and the state. It never contains results.</span></div>
+        <div class="callout info"><span>Emails use blind copy and contain workflow status. Instant notification rules can include agent findings when the rule opts in.</span></div>
         <ul v-if="sel.members.length" class="members">
           <li v-for="m in sel.members" :key="m.email"><span><b>{{ m.name || m.email }}</b><span v-if="m.name" class="help block mono">{{ m.email }}</span></span>
             <button class="btn sm ghost" :aria-label="`Remove ${m.email}`" @click="sel.members = sel.members.filter(x => x.email !== m.email)">Remove</button></li>

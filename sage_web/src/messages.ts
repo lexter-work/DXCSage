@@ -1,8 +1,14 @@
 export interface Msg { id: number; run_id: number | null; role: 'user' | 'assistant'; content: string }
 
+export interface Analysis {
+  status: 'running' | 'done' | 'unchanged' | 'failed' | 'interrupted'
+  text: string; error: string; agent: string; model: string; since: string | null
+}
+
 export interface CallDetail {
   id?: number; provider_call_id: string; workflow: string; status: string; started_at: string; ended_at: string | null
   output?: string | null
+  analysis?: Analysis | null
   system: { label: string; sid: string; client: string } | null
   steps: { seq: number; kind: string; attempt: number; name: string; status: string; created_at: string }[]
 }
