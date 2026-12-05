@@ -47,3 +47,19 @@ async def test_a_new_workflow_gets_its_default_and_a_synced_model_list_is_respec
     await svc.db.execute("DELETE FROM workflow_agents WHERE workflow='sap_sum_status'")
     await svc.profiles.seed_defaults()
     assert (await svc.profiles.assignment("sap_sum_status"))["on_runs"] is True
+
+
+async def test_an_untouched_operations_monitor_seeded_as_sonnet_moves_to_haiku(client, app):
+    await login_admin(client)
+    svc = app.state.services
+
+    async def monitor():
+        return next(a for a in await svc.profiles.items() if a["name"] == "Operations Monitor")
+
+    await svc.db.execute("UPDATE agents SET model='claude-sonnet-5-5' WHERE name='Operations Monitor'")    # seeded before Haiku was allowed
+    await svc.profiles.seed_defaults()
+    assert (await monitor())["model"] == "claude-haiku-5-5"
+    a = await monitor()
+    await svc.profiles.save(a["id"], {**a, "model": "claude-sonnet-5-5"}, "admin")                        # the admin's own choice stays
+    await svc.profiles.seed_defaults()
+    assert (await monitor())["model"] == "claude-sonnet-5-5"

@@ -47,6 +47,9 @@ class AnalysisAgents:
                     None, {"name": name, "provider": "anthropic", "model": model, "instructions": instructions}, "system")
                 await self.assign(workflow, agent_id, True, False, "system")
             await self._db.execute("INSERT INTO agent_seeds(workflow) VALUES(?)", (workflow,))
+        if "haiku" in allowed:      # it was seeded as Sonnet while Haiku was not allowed; one that an admin edited is left alone
+            await self._db.execute("UPDATE agents SET model=? WHERE name='Operations Monitor' AND created_by='system' AND updated_by='system' "
+                                   "AND model LIKE 'claude-sonnet-%'", (allowed["haiku"],))
 
     async def models(self) -> dict[str, list[str]]:
         """The models an agent may use: the newest of each allowed family, per provider."""
