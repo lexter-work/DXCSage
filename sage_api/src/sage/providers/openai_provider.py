@@ -1,4 +1,4 @@
-"""GPT via Chat Completions with tools. Network path not run in this repo's tests (needs an API key)."""
+"""GPT via the Responses API: reasoning models refuse function tools on Chat Completions. Network path not run in this repo's tests (needs an API key)."""
 import json
 
 from openai import AsyncOpenAI
@@ -6,35 +6,19 @@ from openai import AsyncOpenAI
 from sage.providers.base import Done, Provider, TextDelta, ToolSpec, ToolUse
 
 
-def to_openai_messages(system: str, messages: list[dict]) -> list[dict]:
-    out = [{"role": "system", "content": system}]
+def to_openai_input(messages: list[dict]) -> list[dict]:
+    out = []
     for m in messages:
         blocks = m["content"]
+        text = "".join(b["text"] for b in blocks if b["type"] == "text")
         if m["role"] == "user":
-            for b in blocks:
-                if b["type"] == "tool_result":
-                    out.append({"role": "tool", "tool_call_id": b["tool_use_id"], "content": b["content"]})
-            text = "".join(b["text"] for b in blocks if b["type"] == "text")
-            if text:
-                out.append({"role": "user", "content": text})
-        else:
-            msg = {"role": "assistant", "content": "".join(b["text"] for b in blocks if b["type"] == "text") or None}
-            calls = [{"id": b["id"], "type": "function", "function": {"name": b["name"], "arguments": json.dumps(b["input"])}}
-                     for b in blocks if b["type"] == "tool_use"]
-            if calls:
-                msg["tool_calls"] = calls
-            out.append(msg)
+            out += [{"type": "function_call_output", "call_id": b["tool_use_id"], "output": b["content"]}
+                    for b in blocks if b["type"] == "tool_result"]
+        if text:
+            out.append({"role": m["role"], "content": text})
+        out += [{"type": "function_call", "call_id": b["id"], "name": b["name"], "arguments": json.dumps(b["input"])}
+                for b in blocks if b["type"] == "tool_use"]
     return out
-
-
-def accumulate_tool_calls(deltas: list[dict]) -> list[ToolUse]:
-    acc: dict[int, dict] = {}
-    for d in deltas:
-        slot = acc.setdefault(d["index"], {"id": "", "name": "", "args": ""})
-        slot["id"] = d.get("id") or slot["id"]
-        slot["name"] = d.get("name") or slot["name"]
-        slot["args"] += d.get("arguments") or ""
-    return [ToolUse(id=s["id"], name=s["name"], input=json.loads(s["args"] or "{}")) for _, s in sorted(acc.items())]
 
 
 class OpenAIProvider(Provider):
@@ -42,24 +26,32 @@ class OpenAIProvider(Provider):
 
     async def stream(self, *, model, system, messages, tools: list[ToolSpec], api_key, max_tokens):
         client = AsyncOpenAI(api_key=api_key)
-        kwargs = {"model": model, "messages": to_openai_messages(system, messages), "stream": True,
-                  "stream_options": {"include_usage": True}}
+        # store=False: OpenAI must not keep responses that hold SAP result data
+        kwargs = {"model": model, "instructions": system, "input": to_openai_input(messages), "stream": True, "store": False}
         if tools:
-            kwargs["tools"] = [{"type": "function", "function": {"name": t.name, "description": t.description, "parameters": t.schema}}
+            # strict is on by default and rejects schemas with optional parameters
+            kwargs["tools"] = [{"type": "function", "name": t.name, "description": t.description, "parameters": t.schema, "strict": False}
                                for t in tools]
-        deltas, usage = [], None
-        async for chunk in await client.chat.completions.create(**kwargs):
-            if chunk.usage:
-                usage = chunk.usage
-            for choice in chunk.choices:
-                if choice.delta.content:
-                    yield TextDelta(choice.delta.content)
-                for tc in choice.delta.tool_calls or []:
-                    deltas.append({"index": tc.index, "id": tc.id, "name": tc.function.name if tc.function else None,
-                                   "arguments": tc.function.arguments if tc.function else None})
-        for use in accumulate_tool_calls(deltas):
+        uses, done = [], None
+        async for event in await client.responses.create(**kwargs):
+            if event.type == "response.output_text.delta":
+                yield TextDelta(event.delta)
+            elif event.type == "response.output_item.done" and event.item.type == "function_call":
+                uses.append(ToolUse(id=event.item.call_id, name=event.item.name, input=json.loads(event.item.arguments or "{}")))
+            elif event.type == "response.completed":
+                usage = event.response.usage
+                done = Done(usage.input_tokens if usage else 0, usage.output_tokens if usage else 0)
+            elif event.type == "response.failed":
+                raise RuntimeError(f"OpenAI failed: {getattr(event.response.error, 'message', 'no reason given')}")
+            elif event.type == "response.incomplete":
+                raise RuntimeError(f"OpenAI answer is incomplete: {getattr(event.response.incomplete_details, 'reason', 'no reason given')}")
+            elif event.type == "error":
+                raise RuntimeError(f"OpenAI error: {event.message}")
+        if not done:
+            raise RuntimeError("OpenAI stream ended early.")
+        for use in uses:
             yield use
-        yield Done(usage.prompt_tokens if usage else 0, usage.completion_tokens if usage else 0)
+        yield done
 
     EXCLUDE = ("audio", "realtime", "transcribe", "tts", "image", "search-api", "codex", "live", "whisper", "healthcare")
 
