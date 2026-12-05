@@ -981,7 +981,7 @@ ENDCLASS.
 *     statement (keep everything already in the top include). Then activate the
 *     function group.
 *======================================================================*
-INCLUDE lzfg_mcparchphrrc.
+INCLUDE lzfg_dxcsagerrc.
 *======================================================================*
 * <<< END STEP 2 of 4: top include   (last line above: the INCLUDE line)
 *======================================================================*

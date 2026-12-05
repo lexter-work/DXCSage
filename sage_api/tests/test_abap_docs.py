@@ -1,6 +1,6 @@
 import pytest
 
-from sage.abap_docs import CATALOG, _load
+from sage.abap_docs import CATALOG, _load, object_doc
 from sage.workflows.sap_obsolete_tcodes import SapObsoleteTcodes
 from sage.workflows.sap_role_auth_change import SapRoleAuthChange
 from sage.workflows.sap_user_role_change import SapUserRoleChange
@@ -33,3 +33,13 @@ async def test_docs_show_the_system_name_and_need_admin(client):
     assert (await client.get("/api/abap-objects/NOPE")).status_code == 404
     client.cookies.clear()
     assert (await client.get("/api/abap-objects")).status_code in (401, 403)
+
+
+def test_every_object_has_sap_gui_short_texts():
+    for oid in CATALOG:
+        rows = object_doc(oid, {})["sap_gui"]
+        assert rows[-1]["name"] == oid or oid == rows[0]["name"]
+        assert all(0 < len(r["short_text"]) <= 60 for r in rows)
+        assert len(rows[0]["short_text"]) <= 40  # function group
+    renamed = object_doc("ZFM_RR_TCODE_REMOVE", {}, {"ZFG_DXCSAGE": "YFG_SAGE"})["sap_gui"]
+    assert [r["name"] for r in renamed] == ["YFG_SAGE", "LYFG_SAGERRC", "ZFM_RR_TCODE_REMOVE"]

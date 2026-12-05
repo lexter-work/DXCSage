@@ -2,6 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { get } from '../../api'
+import { copyText } from '../../clipboard'
 import AbapSourcePanel from '../../components/AbapSourcePanel.vue'
 import Icon from '../../components/Icon.vue'
 import PageSplit from '../../components/PageSplit.vue'
@@ -14,6 +15,7 @@ type Step = { title: string; text: string }
 type Parameter = { name: string; type: string; optional?: boolean; note?: string }
 type AbapDoc = AbapObject & {
   flow: Step[]; create: Step[]; notes: string[]
+  sap_gui: { name: string; type: string; transaction: string; short_text: string }[]
   interface?: { importing: Parameter[]; exporting: Parameter[]; exceptions: string[] }
   parts: { label: string; where: string; code: string }[]
 }
@@ -160,7 +162,15 @@ function onKey(e: KeyboardEvent) {
         </div>
 
         <div v-show="tab === 'create'" id="pan-create" role="tabpanel" aria-labelledby="tab-create" class="object-body" tabindex="0">
-          <h3>Creation steps</h3>
+          <h3>Descriptions for SAP GUI</h3>
+          <ul class="gui-texts">
+            <li v-for="o in doc.sap_gui" :key="o.name">
+              <p><strong class="mono">{{ o.name }}</strong> <small class="muted">{{ o.type }} · {{ o.transaction }}</small></p>
+              <p>{{ o.short_text }}</p>
+              <button type="button" class="btn sm" :aria-label="`Copy short text of ${o.name}`" @click="copyText(o.short_text, 'Short text')">Copy</button>
+            </li>
+          </ul>
+          <h3 class="interface-title">Creation steps</h3>
           <ol class="object-steps">
             <li v-for="(step, index) in doc.create" :key="index">
               <span class="step-number" aria-hidden="true">{{ index + 1 }}</span><strong>{{ step.title }}</strong><p>{{ step.text }}</p>
@@ -232,6 +242,11 @@ select.field { max-width:100% }
 .interface-title { margin-top:20px; padding-top:14px; border-top:1px solid var(--line) }
 .interface-table { margin-top:7px; border:1px solid var(--line); border-radius:4px }
 .interface-table td { white-space:normal; overflow-wrap:anywhere }
+.gui-texts { margin:8px 0 0; padding:0; list-style:none; border:1px solid var(--line); border-radius:4px; font-size:13px }
+.gui-texts li { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:2px 12px; align-items:center; padding:9px 12px; overflow-wrap:anywhere }
+.gui-texts li + li { border-top:1px solid var(--line) }
+.gui-texts p { grid-column:1 }
+.gui-texts button { grid-column:2; grid-row:1/3 }
 .object-notes { margin:6px 0 0; padding-inline-start:18px; color:var(--ink-2); font-size:13px }
 .object-empty { padding:16px }
 @container (max-width:460px) {

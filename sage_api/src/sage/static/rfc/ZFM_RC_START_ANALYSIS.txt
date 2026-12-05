@@ -75,7 +75,7 @@ it - all mcp_architecture_PH custom RFC function modules share this one
 group, regardless of which capability they belong to. Otherwise:
 
   Function group: ZFG_DXCSAGE
-  Short text:     Custom RFC utilities for mcp_architecture_PH (SAP MCP)
+  Short text:     Custom RFC utilities for Sage
 
 
 STEP 2 — Function module (SE37)

@@ -13,16 +13,58 @@ _REMOTE = "Attributes tab: set Processing type to Remote-Enabled Module."
 _BY_VALUE = "Tick Pass Value on every parameter: RFC cannot pass a reference across the network."
 
 
-def _fm_steps(oid, short, include_step=None):
+def _gui(typ, tcode, text):
+    return {"type": typ, "transaction": tcode, "short_text": text}
+
+
+# The short text to type in SAP GUI when creating each object.
+SAP_GUI: dict[str, dict] = {
+    GROUP: _gui("Function group", "SE80", "Custom RFC utilities for Sage"),
+    "LZFG_DXCSAGERCC": _gui("Include", "SE80", "Sage: local class for the SAP Notes download"),
+    "LZFG_DXCSAGERRC": _gui("Include", "SE80", "Sage: local classes for role changes"),
+    "LZFG_DXCSAGESYC": _gui("Include", "SE80", "Sage: local class for the authorization scan"),
+    "ZROLE_AUTH_VALUE": _gui("Structure", "SE11", "One authorization value (role auth add/remove)"),
+    "ZROLE_ORG_VALUE": _gui("Structure", "SE11", "One organization value (role org level add/remove)"),
+    **{oid: _gui("Function module", "SE37", text) for oid, text in {
+        "ZFM_RC_START_ANALYSIS": "Schedule RC_COLLECT_ANALYSIS_DATA as an immediate job",
+        "ZFM_CHECK_JOB_STATUS": "Read TBTCO status for one background job",
+        "ZFM_RC_FETCH_ANALYSIS": "Return the Readiness Check ZIP archive over RFC",
+        "ZFM_RC_NOTES_DOWNLOAD": "Schedule the SNOTE download of missing SAP Notes",
+        "ZFM_RR_TC_OBS_START": "Schedule PROFGEN_CORR_REPORT_2 (SU25 2D) as a job",
+        "ZFM_RR_TC_OBS_FETCH": "Read spool of a finished PROFGEN_CORR_REPORT_2 job",
+        "ZFM_RR_ROLE_AUTH_CHANGE": "Add/remove PFCG role authorization values (RFC)",
+        "ZFM_RR_ORG_LEVEL_CHANGE": "Add/remove PFCG role organization values (RFC)",
+        "ZFM_RR_TCODE_REMOVE": "Remove a transaction code from a PFCG role",
+        "ZFM_RR_DERIVED_REGENERATE": "Regenerate the derived roles of a parent role",
+        "ZFM_AUTH_REQ_LIST": "List the authorizations a function module needs",
+    }.items()},
+}
+
+# Objects a guide creates besides the function group and the object itself.
+_ALSO_CREATES = {
+    "ZFM_RC_NOTES_DOWNLOAD": ["LZFG_DXCSAGERCC"],
+    "ZFM_RR_ROLE_AUTH_CHANGE": ["ZROLE_AUTH_VALUE"],
+    "ZFM_RR_ORG_LEVEL_CHANGE": ["ZROLE_ORG_VALUE"],
+    "ZFM_RR_TCODE_REMOVE": ["LZFG_DXCSAGERRC"],
+    "ZFM_RR_DERIVED_REGENERATE": ["LZFG_DXCSAGERRC"],
+    "ZFM_AUTH_REQ_LIST": ["LZFG_DXCSAGESYC"],
+}
+
+
+def _text(oid):
+    return SAP_GUI[oid]["short_text"]
+
+
+def _fm_steps(oid, include_step=None):
     steps = [
         {"title": f"Create the function group {GROUP} if it does not exist",
-         "text": f"SE80 > Function group {GROUP}. Short text: Custom RFC utilities for Sage. All Sage function modules share this one group, so create it once per system."},
+         "text": f"SE80 > Function group {GROUP}. Short text: {_text(GROUP)}. All Sage function modules share this one group, so create it once per system."},
     ]
     if include_step:
         steps.append(include_step)
     steps += [
         {"title": f"Create the function module {oid}",
-         "text": f"SE37 > {oid}, function group {GROUP}, short text: {short}. {_REMOTE}"},
+         "text": f"SE37 > {oid}, function group {GROUP}, short text: {_text(oid)}. {_REMOTE}"},
         {"title": "Define the interface", "text": f"Enter the parameters from the Interface tab on the Import, Export and Exceptions tabs. {_BY_VALUE}"},
         {"title": "Paste the code and activate",
          "text": "Paste only the code from the Function module body part, below the generated FUNCTION line, then activate."},
@@ -46,7 +88,7 @@ CATALOG: dict[str, dict] = {
         ],
         "interface": None,
         "create": [
-            {"title": "Create the group", "text": f"SE80 > Function group > {GROUP}. Short text: Custom RFC utilities for Sage. Save as local object ($TMP) or in your transport request."},
+            {"title": "Create the group", "text": f"SE80 > Function group > {GROUP}. Short text: {_text(GROUP)}. Save as local object ($TMP) or in your transport request."},
             {"title": "Activate it", "text": "Activate the group so the main program exists. The function modules and includes are added later by their own guides."},
             {"title": "Never create a group per workflow", "text": "Reuse this one. The authorization requests and the health checks assume this name."},
         ],
@@ -70,7 +112,7 @@ CATALOG: dict[str, dict] = {
             "exporting": [_p("REAL_JOBNAME", "BTCJOB", True), _p("JOBCOUNT", "BTCJOBCNT", True)],
             "exceptions": ["JOB_OPEN_FAILED", "JOB_SUBMIT_FAILED", "JOB_CLOSE_FAILED", "NO_AUTHORIZATION"],
         },
-        "create": _fm_steps("ZFM_RC_START_ANALYSIS", "Schedule RC_COLLECT_ANALYSIS_DATA as an immediate background job"),
+        "create": _fm_steps("ZFM_RC_START_ANALYSIS"),
         "parts": [{"label": "Function module body", "file": "ZFM_RC_START_ANALYSIS.body.abap", "where": "SE37 > Source code tab, below the FUNCTION line"}],
         "notes": [
             "Not confirmed: the JOB_SUBMIT signature on your release. Compare it with the interface in SE37 before you activate.",
@@ -94,7 +136,7 @@ CATALOG: dict[str, dict] = {
         },
         "create": [
             {"title": "Test BP_JOB_STATUS_GET first", "text": "SE37 > BP_JOB_STATUS_GET > F8. If Sage can call it directly over RFC, you do not need this module. Create it only when the direct call fails with CALL_FUNCTION_NOT_REMOTE."},
-            *_fm_steps("ZFM_CHECK_JOB_STATUS", "Read TBTCO status for one background job"),
+            *_fm_steps("ZFM_CHECK_JOB_STATUS"),
         ],
         "parts": [{"label": "Function module body", "file": "ZFM_CHECK_JOB_STATUS.body.abap", "where": "SE37 > Source code tab, below the FUNCTION line"}],
         "notes": ["Not confirmed on a live system: the status mapping, and whether your release returns more than STATUS."],
@@ -115,7 +157,7 @@ CATALOG: dict[str, dict] = {
             "exporting": [_p("FILENAME", "STRING", True), _p("ZIP_DATA", "XSTRING", True, "Use the Export tab, not Tables: XSTRING is not a flat type.")],
             "exceptions": ["ARCHIVE_NOT_FOUND", "ARCHIVE_BUILD_NOT_IMPLEMENTED (old, no longer raised)", "NO_AUTHORIZATION (only if you add a check)"],
         },
-        "create": _fm_steps("ZFM_RC_FETCH_ANALYSIS", "Return the Readiness Check ZIP archive directly over RFC"),
+        "create": _fm_steps("ZFM_RC_FETCH_ANALYSIS"),
         "parts": [{"label": "Function module body", "file": "ZFM_RC_FETCH_ANALYSIS.body.abap", "where": "SE37 > Source code tab, below the FUNCTION line"}],
         "notes": [
             "TRIGOFFSET 999991810 was read in the debugger on one system (TS3). It may differ on another system or after a new collection run. If you get ARCHIVE_NOT_FOUND, find the value again: set a breakpoint on CL_GUI_FRONTEND_SERVICES=>GUI_DOWNLOAD, run the report, and read the values in the call stack.",
@@ -140,9 +182,9 @@ CATALOG: dict[str, dict] = {
         },
         "create": [
             {"title": f"Create the function group {GROUP} if it does not exist", "text": "See the function group guide."},
-            {"title": "Create the include for the local class", "text": f"Create include LZFG_DXCSAGERCC and add INCLUDE LZFG_DXCSAGERCC. to the main program of {GROUP}, next to the other class includes. Skip this when the include exists."},
+            {"title": "Create the include for the local class", "text": f"Create include LZFG_DXCSAGERCC (short text: {_text('LZFG_DXCSAGERCC')}) and add INCLUDE LZFG_DXCSAGERCC. to the main program of {GROUP}, next to the other class includes. Skip this when the include exists."},
             {"title": "Paste the local class and activate", "text": "Paste the Local class part into LZFG_DXCSAGERCC, then activate. A local class needs no class text elements."},
-            {"title": "Create the function module ZFM_RC_NOTES_DOWNLOAD", "text": f"SE37, function group {GROUP}. {_REMOTE}"},
+            {"title": "Create the function module ZFM_RC_NOTES_DOWNLOAD", "text": f"SE37, function group {GROUP}. Short text: {_text('ZFM_RC_NOTES_DOWNLOAD')}. {_REMOTE}"},
             {"title": "Define the interface", "text": f"Use the Interface tab. {_BY_VALUE}"},
             {"title": "Paste the body and activate", "text": "Keep the body to these few lines. A longer single-module version once failed the syntax check on one system, so the logic stays in the class."},
         ],
@@ -172,7 +214,7 @@ CATALOG: dict[str, dict] = {
             "exporting": [_p("REAL_JOBNAME", "BTCJOB", True), _p("JOBCOUNT", "BTCJOBCNT", True)],
             "exceptions": ["JOB_OPEN_FAILED", "JOB_SUBMIT_FAILED", "JOB_CLOSE_FAILED", "NO_AUTHORIZATION"],
         },
-        "create": _fm_steps("ZFM_RR_TC_OBS_START", "Schedule PROFGEN_CORR_REPORT_2 (SU25 2D) as an immediate background job"),
+        "create": _fm_steps("ZFM_RR_TC_OBS_START"),
         "parts": [{"label": "Function module body", "file": "ZFM_RR_TC_OBS_START.body.abap", "where": "SE37 > Source code tab, below the FUNCTION line"}],
         "notes": [
             "Confirmed on one system (TS3): the report runs in the background with a blank selection screen.",
@@ -197,7 +239,7 @@ CATALOG: dict[str, dict] = {
                           _p("LISTLINES", "SOLI_TAB", False, "Define it on the Tables tab, not Export. STRING tables are not allowed in RFC, and local types are not accepted. SOLI_TAB is a standard flat table type with 255-character lines.")],
             "exceptions": ["JOB_NOT_FOUND", "NO_SPOOL_FOUND", "SPOOL_READ_FAILED"],
         },
-        "create": _fm_steps("ZFM_RR_TC_OBS_FETCH", "Read a finished PROFGEN_CORR_REPORT_2 job's spool content (NO XBP)"),
+        "create": _fm_steps("ZFM_RR_TC_OBS_FETCH"),
         "parts": [{"label": "Function module body", "file": "ZFM_RR_TC_OBS_FETCH.body.abap", "where": "SE37 > Source code tab, below the FUNCTION line"}],
         "notes": [
             "Tested on one system (TS3): 7,329 lines came back. The line format is pipe-delimited with fixed-width fields. A row with a successor transaction filled in has not been seen, so the parser reads only role and old transaction.",
@@ -232,8 +274,8 @@ CATALOG: dict[str, dict] = {
                            "OBJECT_NOT_ON_ROLE", "FIELD_NOT_ON_AUTH", "VALUE_NOT_FOUND", "VALUE_ALREADY_EXISTS"],
         },
         "create": [
-            {"title": "Create the structure ZROLE_AUTH_VALUE", "text": "SE11 > Structure. Short text: One authorization value (role auth add/remove). Components, typing method Types, each with a data element: OBJECT XUOBJECT, FIELD TPRFIELD, LOW XUVAL, HIGH XUVAL. If a data element is missing on your release, use a predefined type: OBJECT CHAR 10, FIELD CHAR 10, LOW CHAR 40, HIGH CHAR 40. Activate it."},
-            *_fm_steps("ZFM_RR_ROLE_AUTH_CHANGE", "Add/remove PFCG role authorization values (RFC-callable)"),
+            {"title": "Create the structure ZROLE_AUTH_VALUE", "text": f"SE11 > Structure. Short text: {_text('ZROLE_AUTH_VALUE')}. Components, typing method Types, each with a data element: OBJECT XUOBJECT, FIELD TPRFIELD, LOW XUVAL, HIGH XUVAL. If a data element is missing on your release, use a predefined type: OBJECT CHAR 10, FIELD CHAR 10, LOW CHAR 40, HIGH CHAR 40. Activate it."},
+            *_fm_steps("ZFM_RR_ROLE_AUTH_CHANGE"),
         ],
         "parts": [{"label": "Function module body", "file": "ZFM_RR_ROLE_AUTH_CHANGE.body.abap", "where": "SE37 > Source code tab, below the FUNCTION line"}],
         "notes": [
@@ -269,8 +311,8 @@ CATALOG: dict[str, dict] = {
                            "ORG_LEVEL_NOT_ON_ROLE", "VALUE_NOT_FOUND", "VALUE_ALREADY_EXISTS"],
         },
         "create": [
-            {"title": "Create the structure ZROLE_ORG_VALUE", "text": "SE11 > Structure. Short text: One organization value (role org level add/remove). Components: VARBL CHAR 10, LOW CHAR 40, HIGH CHAR 40 (or the data elements of AGR_1252). Activate it."},
-            *_fm_steps("ZFM_RR_ORG_LEVEL_CHANGE", "Add/remove PFCG role organization values (RFC-callable)"),
+            {"title": "Create the structure ZROLE_ORG_VALUE", "text": f"SE11 > Structure. Short text: {_text('ZROLE_ORG_VALUE')}. Components: VARBL CHAR 10, LOW CHAR 40, HIGH CHAR 40 (or the data elements of AGR_1252). Activate it."},
+            *_fm_steps("ZFM_RR_ORG_LEVEL_CHANGE"),
         ],
         "parts": [{"label": "Function module body", "file": "ZFM_RR_ORG_LEVEL_CHANGE.body.abap", "where": "SE37 > Source code tab, below the FUNCTION line"}],
         "notes": [
@@ -299,9 +341,9 @@ CATALOG: dict[str, dict] = {
         },
         "create": [
             {"title": "Work in the package of the function group", "text": f"Use the Z package that holds {GROUP}, not $TMP, so every object lands on one transport. Do not create the group again."},
-            {"title": "Create the include for the local classes", "text": f"Create include LZFG_DXCSAGERRC in {GROUP} and paste the Local classes part into it. It holds lcx_rr_error, lcl_rr_derived_regen and lcl_rr_tcode_removal."},
-            {"title": "Add one INCLUDE line to the top include", "text": f"In LZFG_DXCSAGETOP add: INCLUDE lzfg_mcparchphrrc. Then activate the function group. A syntax error in the include shows up here."},
-            {"title": "Create the function module ZFM_RR_TCODE_REMOVE", "text": f"SE37, function group {GROUP}. {_REMOTE}"},
+            {"title": "Create the include for the local classes", "text": f"Create include LZFG_DXCSAGERRC (short text: {_text('LZFG_DXCSAGERRC')}) in {GROUP} and paste the Local classes part into it. It holds lcx_rr_error, lcl_rr_derived_regen and lcl_rr_tcode_removal."},
+            {"title": "Add one INCLUDE line to the top include", "text": f"In LZFG_DXCSAGETOP add: INCLUDE lzfg_dxcsagerrc. Then activate the function group. A syntax error in the include shows up here."},
+            {"title": "Create the function module ZFM_RR_TCODE_REMOVE", "text": f"SE37, function group {GROUP}. Short text: {_text('ZFM_RR_TCODE_REMOVE')}. {_REMOTE}"},
             {"title": "Define the interface", "text": f"Use the Interface tab. {_BY_VALUE} The module has no classic exceptions, because pyrfc would turn them into one error for the whole call."},
             {"title": "Paste the body and activate", "text": "Paste the Function module body part and activate."},
         ],
@@ -333,7 +375,7 @@ CATALOG: dict[str, dict] = {
         },
         "create": [
             {"title": "Create the local classes first", "text": "The classes are shared with ZFM_RR_TCODE_REMOVE. If you did not create include LZFG_DXCSAGERRC yet, follow the steps of that function module first."},
-            {"title": "Create the function module ZFM_RR_DERIVED_REGENERATE", "text": f"SE37, function group {GROUP}. {_REMOTE}"},
+            {"title": "Create the function module ZFM_RR_DERIVED_REGENERATE", "text": f"SE37, function group {GROUP}. Short text: {_text('ZFM_RR_DERIVED_REGENERATE')}. {_REMOTE}"},
             {"title": "Define the interface", "text": f"Use the Interface tab. {_BY_VALUE} No classic exceptions."},
             {"title": "Paste the body and activate", "text": "Paste the Function module body part and activate."},
         ],
@@ -368,9 +410,9 @@ CATALOG: dict[str, dict] = {
         },
         "create": [
             {"title": f"Create the function group {GROUP} if it does not exist", "text": "See the function group guide."},
-            {"title": "Create the include for the local class", "text": f"Create include LZFG_DXCSAGESYC and add INCLUDE LZFG_DXCSAGESYC. to the main program of {GROUP}, next to the other class includes. It does not depend on them."},
+            {"title": "Create the include for the local class", "text": f"Create include LZFG_DXCSAGESYC (short text: {_text('LZFG_DXCSAGESYC')}) and add INCLUDE LZFG_DXCSAGESYC. to the main program of {GROUP}, next to the other class includes. It does not depend on them."},
             {"title": "Paste the local class and activate", "text": "Paste the Local class part into LZFG_DXCSAGESYC, then activate. Expect to fix small syntax or typing issues on the first activation."},
-            {"title": "Create the function module ZFM_AUTH_REQ_LIST", "text": f"SE37, function group {GROUP}. {_REMOTE}"},
+            {"title": "Create the function module ZFM_AUTH_REQ_LIST", "text": f"SE37, function group {GROUP}. Short text: {_text('ZFM_AUTH_REQ_LIST')}. {_REMOTE}"},
             {"title": "Define the interface", "text": f"Use the Interface tab. {_BY_VALUE}"},
             {"title": "Paste the body and activate", "text": "Then test it on ZFM_CHECK_JOB_STATUS: expect the three S_RFC rows only."},
         ],
@@ -431,7 +473,9 @@ def object_doc(oid: str, workflows, names: dict[str, str] | None = None) -> dict
             return {k: walk(x) for k, x in v.items()}
         return v
 
-    out = walk({k: v for k, v in doc.items() if k != "parts"})
+    created = dict.fromkeys([GROUP, *_ALSO_CREATES.get(oid, []), oid])
+    gui = [{"name": i, **SAP_GUI[i]} for i in created]
+    out = walk({**{k: v for k, v in doc.items() if k != "parts"}, "sap_gui": gui})
     out["parts"] = source_parts(oid, sub)
     out.update(object_id=oid, name=names.get(oid, oid), used_by=_used_by(workflows, oid))
     return out
