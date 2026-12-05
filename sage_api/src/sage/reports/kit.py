@@ -75,10 +75,13 @@ class Report:
         if len(items) > limit:
             self._items.append(("bullet", f"... and {len(items) - limit} more: see the sheet for the full list.", None))
 
-    def table(self, name: str, headers: list[str], rows: list[list], widths: list[int] | None = None, tone: tuple[str, ...] = (), empty: str = "Nothing to show."):
-        """One sheet: a header row, then the rows. tone: names of the columns that hold a status word to colour."""
+    def table(self, name: str, headers: list[str], rows: list[list], widths: list[int] | None = None, tone: tuple[str, ...] = (), empty: str = "Nothing to show.",
+              short: tuple[list[str], list[list]] | None = None):
+        """One sheet: a header row, then the rows. tone: names of the columns that hold a status word to colour.
+        short: (headers, rows) the chat shows instead, when the full sheet is too long to read there."""
         if rows:
-            self._tables.append({"name": name, "headers": headers, "rows": [[_cell(v) for v in row] for row in rows], "tone": tone})
+            head, body = short or (headers, rows)
+            self._tables.append({"name": name, "headers": head, "rows": [[_cell(v) for v in row] for row in body], "tone": tone})
         ws = self.wb.create_sheet(self.names.new(name))
         for j, h in enumerate(headers, 1):
             _put(ws, 1, j, h, bold=True)

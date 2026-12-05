@@ -4,6 +4,7 @@ import re
 COMPONENT_RE = re.compile(r"^[A-Z][A-Z0-9_/-]{0,29}$")
 PATCH_TYPES = ("AOI", "AOX", "AOS", "AOU", "CVD")     # install, upgrade, supplement, update, CVD: not a deinstall package
 PACKAGE_RE = re.compile(r"^[A-Z0-9_/$]{1,30}$")
+HASH_NAMED = ("LRCC", "ADVC", "CCAC")     # their TADIR names are generated hashes: a leading Z or Y is chance
 CATEGORIES = {"sap_core": "Part of the SAP core or a technical base", "industry_solution": "SAP industry or line-of-business solution",
               "sap_optional": "Optional SAP add-on", "partner_or_customer": "Partner or customer add-on", "unknown": "Could not be told"}
 
@@ -22,12 +23,18 @@ def current_patch(rows: list[dict], release: str) -> str:
     return cand[0]["PATCH"].strip() if cand else ""
 
 
-def risk(custom_objects: int, category: str = "", objects: int = 1) -> tuple[str, list[str]]:
+def is_custom(object_type: str, name: str, source_system: str) -> bool:
+    """A Z or Y name is custom only when SAP did not deliver the object (TADIR SRCSYSTEM) and the name is not a hash."""
+    return object_type not in HASH_NAMED and source_system.upper() != "SAP" and name.upper().startswith(("Z", "Y"))
+
+
+def risk(custom_objects: int, category: str = "", objects: int = 1, partial: bool = False) -> tuple[str, list[str]]:
     """What this workflow can see: custom (Z*) objects inside the component's packages and the category the model gave it
-    (a judgment: it can only raise the level). Without a single object found the level is unknown, not low."""
-    level = "HIGH" if custom_objects > 50 else "MEDIUM" if custom_objects > 10 else "LOW" if objects else "UNKNOWN"
+    (a judgment: it can only raise the level). Without a single object found, or with an object list that was cut,
+    the level is unknown, not low."""
+    level = "HIGH" if custom_objects > 50 else "MEDIUM" if custom_objects > 10 else "LOW" if objects and not partial else "UNKNOWN"
     factors = ([f"{custom_objects} custom object(s) sit in the packages of this component"] if custom_objects
-               else ["No custom objects found in the packages of this component"] if objects
+               else [f"No custom objects found in the {'objects that were read' if partial else 'packages of this component'}"] if objects
                else ["No repository object was found, so the impact is unknown"])
     if category == "sap_core":
         level = "HIGH"

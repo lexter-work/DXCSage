@@ -16,9 +16,13 @@ def test_helpers():
     assert [risk(n)[0] for n in (0, 11, 51)] == ["LOW", "MEDIUM", "HIGH"]
 
 
+def tadir(otype, name, package, source="TS1"):
+    return {"OBJECT": otype, "OBJ_NAME": name, "DEVCLASS": package, "SRCSYSTEM": source}
+
+
 def world(fake):
     L = {"CVERS": {"COMPONENT": 30, "RELEASE": 10}, "PAT03": {"COMPONENT": 30, "COMP_REL": 10, "PATCH": 20, "TO_REL": 10, "STATUS": 1, "PATCH_TYPE": 3},
-         "PAT08": {"PATCH": 20, "X_ATTRIB": 30, "FLAG": 1}, "SEOCLASS": {"CLSNAME": 30}, "TADIR": {"OBJECT": 4, "OBJ_NAME": 40, "DEVCLASS": 30},
+         "PAT08": {"PATCH": 20, "X_ATTRIB": 30, "FLAG": 1}, "SEOCLASS": {"CLSNAME": 30}, "TADIR": {"OBJECT": 4, "OBJ_NAME": 40, "DEVCLASS": 30, "SRCSYSTEM": 10},
          "TDEVC": {"DEVCLASS": 30, "DLVUNIT": 30}}
     fake.lengths.update(L)
     fake.tables["CVERS"] = [{"COMPONENT": c, "RELEASE": r} for c, r in (("SAP_BASIS", "758"), ("GBX01HR5", "100"), ("PERSONAS", "300"), ("HOME", "DEV"))]
@@ -28,9 +32,9 @@ def world(fake):
     fake.tables["PAT08"] = [{"PATCH": "P1", "X_ATTRIB": "DEINSTALL_ALLOWED", "FLAG": ""}]
     fake.tables["SEOCLASS"] = [{"CLSNAME": "CL_GBX01HR5_DEINSTALL_PLUGIN"}]
     fake.tables["TDEVC"] = [{"DEVCLASS": p, "DLVUNIT": "GBX01HR5"} for p in ("GBX01HR5", "GBX01HR5_X")]
-    fake.tables["TADIR"] = ([{"OBJECT": "DEVC", "OBJ_NAME": "GBX01HR5", "DEVCLASS": "GBX01HR5"}]
-                            + [{"OBJECT": "TABL", "OBJ_NAME": f"ZT{i}", "DEVCLASS": "GBX01HR5"} for i in range(12)]
-                            + [{"OBJECT": "PROG", "OBJ_NAME": "STD", "DEVCLASS": "GBX01HR5_X"}])
+    fake.tables["TADIR"] = ([tadir("DEVC", "GBX01HR5", "GBX01HR5")]
+                            + [tadir("TABL", f"ZT{i}", "GBX01HR5") for i in range(12)]
+                            + [tadir("PROG", "STD", "GBX01HR5_X")])
 
 
 async def run(db, audit, rfc, settings_store, tmp_path, comps):
@@ -61,7 +65,7 @@ async def test_bad_input_refused(db, audit, rfc, settings_store, fake_rfc, tmp_p
 async def test_objects_come_from_the_packages_of_the_component(db, audit, rfc, settings_store, fake_rfc, tmp_path):
     world(fake_rfc)
     fake_rfc.tables["TDEVC"] = [{"DEVCLASS": f"/NS/P{i:02}", "DLVUNIT": "GBX01HR5"} for i in range(60)]       # names unlike the component, more than one batch
-    fake_rfc.tables["TADIR"] = [{"OBJECT": "TABL", "OBJ_NAME": f"/NS/T{i}", "DEVCLASS": f"/NS/P{i:02}"} for i in (0, 59)]
+    fake_rfc.tables["TADIR"] = [tadir("TABL", f"/NS/T{i}", f"/NS/P{i:02}") for i in (0, 59)]
     g = (await run(db, audit, rfc, settings_store, tmp_path, ["GBX01HR5"])).components[0]
     assert (g.packages, g.objects_total, g.custom_objects, g.risk) == (60, 2, 0, "LOW")
 
@@ -140,3 +144,31 @@ async def test_a_cut_patch_read_is_split(db, audit, rfc, settings_store, fake_rf
     ctx.task = task
     patches, _ = await _patches(ctx, ["A", "B", "C"], {"A": "1", "B": "1", "C": "1"})
     assert set(patches) == {"A", "B", "C"} and [n for t, n in seen] == [3, 1, 2, 1, 1]
+
+
+async def test_hash_names_and_objects_delivered_by_sap_are_not_custom(db, audit, rfc, settings_store, fake_rfc, tmp_path):
+    world(fake_rfc)
+    fake_rfc.tables["TADIR"] = [tadir("LRCC", "yJyx2FZCoqDxB7tQXl7B9e+l03s=", "GBX01HR5"), tadir("ADVC", "YHYGUSOCJEGY6KOW3GTHKRL7Q4", "GBX01HR5"),
+                                tadir("CCAC", "YPGO5QS3PAJTJ5SDRWXODRXB2Y", "GBX01HR5"), tadir("CLAS", "ZCL_DELIVERED", "GBX01HR5", "SAP"),
+                                tadir("SICF", "zmine", "GBX01HR5")]
+    g = (await run(db, audit, rfc, settings_store, tmp_path, ["GBX01HR5"])).components[0]
+    assert (g.objects_total, g.custom_objects, g.custom_sample) == (5, 1, ["SICF:zmine"])
+
+
+async def test_a_cut_object_read_is_split_until_one_package_alone_is_cut(db, audit, rfc, settings_store, fake_rfc, tmp_path):
+    ctx = await make_ctx(db, audit, rfc, settings_store, tmp_path, Clock())
+    seen = []
+
+    async def task(cls, data):
+        n = data.where.count("DEVCLASS = ")
+        seen.append(n)
+        return cls.Output(rows=[], truncated=n > 1 or "'C'" in data.where)
+    ctx.task = task
+    assert await SapAddonUninstallGuide()._objects(ctx, ["A", "B", "C"]) == ([], True) and seen == [3, 1, 2, 1, 1]
+    assert await SapAddonUninstallGuide()._objects(ctx, ["A", "B"]) == ([], False)
+
+
+def test_a_cut_object_list_is_never_low_risk():
+    level, factors = risk(0, objects=5000, partial=True)
+    assert level == "UNKNOWN" and "objects that were read" in factors[0]
+    assert risk(3, objects=5000, partial=True)[0] == "UNKNOWN" and risk(60, objects=5000, partial=True)[0] == "HIGH"

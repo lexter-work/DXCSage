@@ -6,7 +6,7 @@ from typing import Literal
 from pydantic import BaseModel, Field, model_serializer
 
 from sage.runtime.errors import WorkflowFailed
-from sage.sap.addon import CATEGORIES, COMPONENT_RE, PACKAGE_RE, PATCH_TYPES, current_patch, normalize, risk, work_order
+from sage.sap.addon import CATEGORIES, COMPONENT_RE, HASH_NAMED, PACKAGE_RE, PATCH_TYPES, current_patch, is_custom, normalize, risk, work_order
 from sage.sap.requirements import TableReadable
 from sage.tasks.sap_read_table import ReadTable, ReadTableIn
 from sage.workflows.base import SystemInput, Workflow
@@ -75,19 +75,29 @@ def _verdict(patch: str, ok: bool) -> str:
             "No current patch found in PAT03, so the uninstall check could not be made.")
 
 
-async def _patches(ctx, targets: list[str], installed: dict[str, str]) -> tuple[dict[str, str], set[str]]:
-    """(current patch of each target, the patches SAINT allows to uninstall). Read in batches: a WHERE clause stays short."""
-    patches, allowed = {}, set()
-    todo = [targets[i:i + READ_BATCH] for i in range(0, len(targets), READ_BATCH)]
+async def _read_all(ctx, table: str, fields: list[str], key: str, values: list[str], size: int, where: str = "") -> tuple[list[dict], bool]:
+    """Rows where `key` is one of `values`, read in batches. A read cut at the row cap is split and read again;
+    True = one value alone has more rows than the cap, so rows are missing."""
+    rows, cut = [], False
+    todo = [values[i:i + size] for i in range(0, len(values), size)]
     while todo:
         batch = todo.pop(0)
-        p3 = await ctx.task(ReadTable, ReadTableIn(table="PAT03", fields=["COMPONENT", "COMP_REL", "PATCH", "TO_REL"],
-                                                   where=f"STATUS <> 'N' AND ( {_any('PATCH_TYPE', PATCH_TYPES)} ) AND ( {_any('COMPONENT', batch)} )"))
-        if p3.truncated and len(batch) > 1:                 # cut at the row cap: a current patch could be missing
+        found = await ctx.task(ReadTable, ReadTableIn(table=table, fields=fields,
+                                                      where=f"{where} AND ( {_any(key, batch)} )" if where else _any(key, batch)))
+        if found.truncated and len(batch) > 1:
             todo[:0] = [batch[:len(batch) // 2], batch[len(batch) // 2:]]
             continue
-        for c in batch:
-            patches[c] = current_patch([r for r in p3.rows if r["COMPONENT"].strip().upper() == c], installed[c])
+        rows += found.rows
+        cut = cut or found.truncated
+    return rows, cut
+
+
+async def _patches(ctx, targets: list[str], installed: dict[str, str]) -> tuple[dict[str, str], set[str]]:
+    """(current patch of each target, the patches SAINT allows to uninstall). Read in batches: a WHERE clause stays short."""
+    allowed = set()
+    rows, _ = await _read_all(ctx, "PAT03", ["COMPONENT", "COMP_REL", "PATCH", "TO_REL"], "COMPONENT", targets, READ_BATCH,
+                              f"STATUS <> 'N' AND ( {_any('PATCH_TYPE', PATCH_TYPES)} )")
+    patches = {c: current_patch([r for r in rows if r["COMPONENT"].strip().upper() == c], installed[c]) for c in targets}
     ps = sorted({p for p in patches.values() if p})
     for i in range(0, len(ps), READ_BATCH):
         p8 = await ctx.task(ReadTable, ReadTableIn(table="PAT08", fields=["PATCH"],
@@ -129,13 +139,11 @@ class SapAddonUninstallGuide(Workflow):
                            note=(f"List of installed components only; {len(installed.keys() & prot)} protected core component(s) are left out. "
                                  "Objects, dependencies, risk and work orders are not checked."))
 
-    async def _objects(self, ctx, packages: list[str]) -> tuple[list[tuple[str, str]], bool]:
-        objs, truncated = [], False
-        for i in range(0, len(packages), PACKAGE_BATCH):
-            td = await ctx.task(ReadTable, ReadTableIn(table="TADIR", fields=["OBJECT", "OBJ_NAME"], where=_any("DEVCLASS", packages[i:i + PACKAGE_BATCH])))
-            objs += [(r["OBJECT"].strip(), r["OBJ_NAME"].strip()) for r in td.rows if r["OBJ_NAME"].strip() and r["OBJECT"].strip() != "DEVC"]
-            truncated = truncated or td.truncated
-        return objs, truncated
+    async def _objects(self, ctx, packages: list[str]) -> tuple[list[tuple[str, str, str]], bool]:
+        """(object type, name, source system) of every object in the packages."""
+        rows, cut = await _read_all(ctx, "TADIR", ["OBJECT", "OBJ_NAME", "SRCSYSTEM"], "DEVCLASS", packages, PACKAGE_BATCH)
+        return [(r["OBJECT"].strip(), r["OBJ_NAME"].strip(), r["SRCSYSTEM"].strip()) for r in rows
+                if r["OBJ_NAME"].strip() and r["OBJECT"].strip() != "DEVC"], cut
 
     async def run(self, ctx, data: AddonInput) -> AddonOutput:
         try:
@@ -162,9 +170,8 @@ class SapAddonUninstallGuide(Workflow):
             sc = await ctx.task(ReadTable, ReadTableIn(table="SEOCLASS", fields=["CLSNAME"], where=_any("CLSNAME", names)))
             plugins = {r["CLSNAME"].strip() for r in sc.rows}
             # TDEVC says which packages belong to a software component: their names need not look like it
-            tp = await ctx.task(ReadTable, ReadTableIn(table="TDEVC", fields=["DEVCLASS", "DLVUNIT"], where=_any("DLVUNIT", targets)))
-            cut_packages = tp.truncated
-            for r in tp.rows:
+            rows, cut_packages = await _read_all(ctx, "TDEVC", ["DEVCLASS", "DLVUNIT"], "DLVUNIT", targets, READ_BATCH)
+            for r in rows:
                 owner, package = r["DLVUNIT"].strip().upper(), r["DEVCLASS"].strip()
                 if owner in packages and PACKAGE_RE.fullmatch(package):      # the names go into a WHERE clause
                     packages[owner].append(package)
@@ -182,9 +189,9 @@ class SapAddonUninstallGuide(Workflow):
                 continue
             objs, truncated = await self._objects(ctx, sorted(packages[c]))
             truncated = truncated or cut_packages
-            custom = [f"{o}:{n}" for o, n in objs if n.upper().startswith(("Z", "Y"))]
+            custom = [f"{o}:{n}" for o, n, source in objs if is_custom(o, n, source)]
             cls = given.get(c)
-            level, factors = risk(len(custom), cls.category if cls else "", len(objs))
+            level, factors = risk(len(custom), cls.category if cls else "", len(objs), truncated)
             if not packages[c]:
                 factors[0] = "TDEVC assigns no package to this component, so no objects could be counted"
             ok = bool(patches[c]) and patches[c] in allowed
@@ -194,7 +201,7 @@ class SapAddonUninstallGuide(Workflow):
             out.append(ComponentReport(
                 component=c, category=_category(patches[c], ok), release=installed[c], current_patch=patches[c],
                 deinstall_plugin=f"CL_{c}_DEINSTALL_PLUGIN" if f"CL_{c}_DEINSTALL_PLUGIN" in plugins else "",
-                packages=len(packages[c]), objects_total=len(objs), objects_by_type=dict(Counter(o for o, _ in objs)), custom_objects=len(custom),
+                packages=len(packages[c]), objects_total=len(objs), objects_by_type=dict(Counter(o for o, _, _ in objs)), custom_objects=len(custom),
                 custom_sample=custom[:20], objects_truncated=truncated, risk=level, risk_factors=factors, reason=reason,
                 classification=cls,
                 work_order=work_order(c, sid, installed[c], patches[c], ok, level, factors, len(custom),
@@ -206,4 +213,5 @@ class SapAddonUninstallGuide(Workflow):
                 "same components and a `classifications` list. Say clearly to the user that the category is your judgment, not a fact from the system.") if open_ else ""
         return AddonOutput(system=sid, components=out, next_step=step, note=(
             "Dependencies are not checked by Sage: check them in Maintenance Planner. A category is the model's judgment and can only raise the risk. "
-            "Open transports are not checked. Objects are counted in the packages TDEVC assigns to the component."))
+            "Open transports are not checked. Objects are counted in the packages TDEVC assigns to the component. A custom object has a Z or Y name "
+            f"and was not delivered by SAP (TADIR SRCSYSTEM); types with generated names ({', '.join(HASH_NAMED)}) are not counted as custom."))

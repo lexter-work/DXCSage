@@ -289,9 +289,17 @@ def addon(r: Report):
             [16, 20, 10, 14, 30, 9, 10, 12, 10, 30, 11, 50, 60], tone=("Result", "Risk"))
     r.table("Risk factors", ["Component", "Risk", "Factor"], [[c["component"], c.get("risk", ""), f] for c in comps for f in c.get("risk_factors") or []], [16, 9, 110],
             tone=("Risk",), empty="No risk factors.")
-    r.table("Objects by type", ["Component", "Object type", "Count"], [[c["component"], t, n] for c in comps for t, n in sorted((c.get("objects_by_type") or {}).items())], [16, 14, 10],
-            empty="Not read in a list of add-ons." if o.get("listed_only") else "No repository objects found.")
-    r.table("Custom objects", ["Component", "Object type and name"], [[c["component"], x] for c in comps for x in c.get("custom_sample") or []], [16, 70],
+    typed = [(c["component"], c["objects_by_type"]) for c in comps if c.get("objects_by_type")]
+    r.table("Objects by type", ["Component", "Object type", "Count"], [[name, t, n] for name, types in typed for t, n in sorted(types.items())], [16, 14, 10],
+            empty="Not read in a list of add-ons." if o.get("listed_only") else "No repository objects found.",
+            short=(["Component", "Objects by type"], [[name, ", ".join(f"{t} {n}" for t, n in sorted(types.items(), key=lambda x: (-x[1], x[0])))] for name, types in typed]))
+    custom = []
+    for c in comps:
+        sample, total = c.get("custom_sample") or [], c.get("custom_objects") or 0
+        custom += [[c["component"], x] for x in sample]
+        if total > len(sample):
+            custom.append([c["component"], f"... {total - len(sample)} more not listed ({len(sample)} of {total} shown)"])
+    r.table("Custom objects", ["Component", "Object type and name"], custom, [16, 70],
             empty="Not read in a list of add-ons." if o.get("listed_only") else "No custom objects found in the packages.")
     for c in comps:
         if c.get("work_order"):
