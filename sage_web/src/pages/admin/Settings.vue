@@ -25,6 +25,9 @@ const groups = [
 const labels: Record<string, string> = {
   'providers.anthropic_api_key': 'Claude API key',
   'providers.openai_api_key': 'OpenAI API key',
+  'providers.bedrock_region': 'Bedrock AWS region',
+  'providers.bedrock_access_key_id': 'Bedrock access key ID',
+  'providers.bedrock_secret_access_key': 'Bedrock secret access key',
   'providers.models': 'Available models',
   'chat.model': 'Chat model',
   'providers.max_tokens': 'Max tokens per reply',
@@ -52,6 +55,8 @@ const labels: Record<string, string> = {
 const credentialNames: Record<string, string> = {
   'providers.anthropic_api_key': 'key',
   'providers.openai_api_key': 'key',
+  'providers.bedrock_access_key_id': 'key',
+  'providers.bedrock_secret_access_key': 'key',
   'email.smtp_password': 'password',
 }
 const countLabels: Record<string, string> = {
@@ -155,10 +160,12 @@ async function syncModels() {
   }
 }
 
+const plain = (key: string) => key === 'chat.model' || key === 'providers.bedrock_region'     // stored as typed, not JSON
+
 function open(item: Setting) {
   if (busy.value) return
   editing.value = item
-  draft.value = item.credential ? '' : item.key === 'chat.model' ? String(item.value) : JSON.stringify(item.value, null, 2)
+  draft.value = item.credential ? '' : plain(item.key) ? String(item.value) : JSON.stringify(item.value, null, 2)
   validation.value = ''
 }
 
@@ -173,7 +180,7 @@ async function save() {
   const item = editing.value
   if (!item || busy.value) return
   let value: unknown = draft.value
-  if (!item.credential && item.key !== 'chat.model') {
+  if (!item.credential && !plain(item.key)) {
     try {
       value = JSON.parse(draft.value)
     } catch {

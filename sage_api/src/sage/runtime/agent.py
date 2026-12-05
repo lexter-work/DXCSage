@@ -8,6 +8,7 @@ from pydantic import ValidationError
 
 from sage.models import chat_model
 from sage.providers.base import Done, TextDelta, ToolSpec, ToolUse
+from sage.providers.credentials import credential
 from sage.runtime.analysis import analyze, tool_content
 from sage.runtime.context import WorkflowContext
 from sage.runtime.errors import RunCancelled, WorkflowFailed, WorkflowSuspended
@@ -188,7 +189,7 @@ class AgentService:
         prior, history = await self._context_history(run["chat_id"])
         if not history:
             raise WorkflowFailed("There are no new messages to compact.")
-        key = await self._settings.get(f"providers.{provider_name}_api_key")
+        key = await credential(self._settings, provider_name)
         if not key:
             raise WorkflowFailed(f"No API key is set for {provider_name}.")
         transcript = json.dumps({"previous_summary": prior, "messages": history}, ensure_ascii=False)
@@ -316,7 +317,7 @@ class AgentService:
         run = await self._run(run_id)
         user = await self._db.fetchone("SELECT * FROM users WHERE id=?", (run["user_id"],))
         provider = self._providers[run["provider"]]
-        api_key = await self._settings.get(f"providers.{run['provider']}_api_key")
+        api_key = await credential(self._settings, run["provider"])
         if not api_key:
             raise WorkflowFailed(f"No API key is set for {run['provider']}.")
         max_turns = int(await self._settings.get("agent.max_turns"))

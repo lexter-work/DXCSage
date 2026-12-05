@@ -10,7 +10,7 @@ import StatusPill from '../components/StatusPill.vue'
 import Icon from '../components/Icon.vue'
 import { toast } from '../toast'
 
-const PROVIDER_NAMES: Record<string, string> = { anthropic: 'Claude', openai: 'GPT' }
+const PROVIDER_NAMES: Record<string, string> = { anthropic: 'Claude', openai: 'GPT', bedrock: 'Claude (Bedrock)' }
 const pname = (p: string) => PROVIDER_NAMES[p] ?? p
 
 const chats = ref<any[]>([]), current = ref<any | null>(null), items = ref<Item[]>([])
@@ -277,7 +277,7 @@ onBeforeUnmount(() => { closeStream(); clearInterval(tick); window.removeEventLi
         </template>
       </div>
 
-      <div v-if="chatModel && !chatModel.ready" class="notice"><div class="callout"><span><b>The chat model is not available.</b> An admin must set the {{ pname(chatModel.provider) }} API key, sync the models, or choose another chat model under Settings.</span></div></div>
+      <div v-if="chatModel && !chatModel.ready" class="notice"><div class="callout"><span><b>The chat model is not available.</b> An admin must set the {{ pname(chatModel.provider) }} credentials, check the model list, or choose another chat model under Settings.</span></div></div>
 
       <div v-if="current" class="msgs">
         <button v-if="boundary && boundary.index > 0" type="button" class="btn sm context-toggle" :aria-expanded="showEarlier"

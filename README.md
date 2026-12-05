@@ -1,6 +1,6 @@
 # DXC Sage
 
-Small agentic harness (Claude and GPT) with SAP workflow tools. Two services: `sage_api` (port 29700) and `sage_web` (port 29701). Design: `docs/superpowers/specs/2026-11-24-dxc-sage-design.md`.
+Small agentic harness (Claude, direct or on Amazon Bedrock, and GPT) with SAP workflow tools. Two services: `sage_api` (port 29700) and `sage_web` (port 29701). Design: `docs/superpowers/specs/2026-11-24-dxc-sage-design.md`.
 
 ## Run with Docker
 Put the SAP NW RFC SDK and a `pyrfc` wheel in `sage_api/vendor/` (licensed, not in git; `pyrfc` is yanked on PyPI, so it is not installed from there), then:
@@ -16,7 +16,7 @@ Open `http://localhost:29701`. Copy `.env.example` to `.env` and set the bootstr
 
 ## First steps
 1. Sign in as the bootstrap admin and change the password.
-2. Settings: set the Claude and/or GPT API key, run **Sync models from API**, and choose the **Chat model** (newest Claude Sonnet, Opus or Haiku, or GPT Terra, Sol or Luna; users cannot change it).
+2. Settings: set the Claude and/or GPT API key, or the Bedrock AWS region and key pair; run **Sync models from API** (the Bedrock model list is edited by hand); and choose the **Chat model** (newest Claude Sonnet, Opus or Haiku, direct or on Bedrock, or GPT Terra, Sol or Luna; users cannot change it).
 3. Systems: register a SAP system and its RFC account.
 4. Workflows: open a workflow (for example `sap_readiness_check`), set it up on the system, follow the guide, run the health check, enable it.
 5. Chat: ask for it on that system, for example a readiness check.
@@ -77,4 +77,4 @@ For monitoring, schedule `sap_sum_status` every 10 minutes, tag an email group t
 Back up both volumes: `sage_data` (SQLite) and `sage_keys` (the master key). The key alone is useless and the DB without the key cannot decrypt stored passwords.
 
 ## Not verified yet
-pyrfc against a real SAP system, the Claude and GPT network calls, the Docker images, and the custom `ZFM_*` function modules (specs and code are in the setup guide and on the ABAP objects page). The table and field names the read-only workflows use (`AGR_*`, `PAT03`, `PAT08`, `TADIR` and others) are not confirmed on a live system either.
+pyrfc against a real SAP system, the Claude, Bedrock and GPT network calls, the Docker images, and the custom `ZFM_*` function modules (specs and code are in the setup guide and on the ABAP objects page). The table and field names the read-only workflows use (`AGR_*`, `PAT03`, `PAT08`, `TADIR` and others) are not confirmed on a live system either.

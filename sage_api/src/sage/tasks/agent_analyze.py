@@ -5,6 +5,7 @@ from pydantic import BaseModel
 
 from sage.models import latest
 from sage.providers.base import Done, TextDelta
+from sage.providers.credentials import credential, secrets_in
 from sage.runtime.errors import RunCancelled, WorkflowFailed
 from sage.tasks.base import Task
 
@@ -41,7 +42,7 @@ class AgentAnalyze(Task):
     @staticmethod
     async def configuration(ctx, name, model):
         provider = (ctx.providers or {}).get(name)
-        key = await ctx.settings.get(f"providers.{name}_api_key") if provider else ""
+        key = await credential(ctx.settings, name) if provider else None
         if not key:
             raise WorkflowFailed(f"No API key is set for {name}.")
         if model not in latest({name: (await ctx.settings.get("providers.models")).get(name, [])}).values():
@@ -90,7 +91,10 @@ class AgentAnalyze(Task):
         except TimeoutError:
             raise WorkflowFailed(f"No answer within {TIMEOUT} seconds.") from None
         except Exception as e:  # noqa: BLE001 - provider errors vary; the stored reason must be short and without the key
-            raise WorkflowFailed(" ".join(str(e).replace(key, "***").split())[:300] or type(e).__name__) from None
+            reason = str(e)
+            for secret in secrets_in(key):
+                reason = reason.replace(secret, "***")
+            raise WorkflowFailed(" ".join(reason.split())[:300] or type(e).__name__) from None
         text = "".join(chunks).strip()
         if not text:
             raise WorkflowFailed("The model returned an empty answer.")

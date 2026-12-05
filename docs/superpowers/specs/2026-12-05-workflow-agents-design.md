@@ -41,6 +41,7 @@ Added after the default agents. Chats and agents may use only six models: the ne
 - The admin sets the chat model in Settings (`chat.model`: `sonnet`, `opus`, `haiku`, `terra`, `sol` or `luna`; default `sonnet`). Users cannot choose. Every chat, old ones too, and `/compact` use it. The chat API ignores a provider or model sent by a client.
 - When the list has no model for the setting, new chats and messages are refused. Slash workflow commands still run.
 - Agents offer only these models. A saved agent runs the newest model of its family. A stored analysis keeps the model that ran.
+- Claude on Amazon Bedrock is a third provider (`bedrock`) with its own three slots (`bedrock-sonnet`, `bedrock-opus`, `bedrock-haiku`) and model ids such as `anthropic.claude-sonnet-5-5`. It uses the Mantle (Messages API) endpoint, signed with an AWS region, access key ID and secret access key from Settings; the keys are stored encrypted. A model never moves between direct Claude and Bedrock by itself. The Bedrock list is not synced: it is seeded in code and edited by the admin. Default agents stay on direct Claude.
 - **Sync models from API** makes a new release take effect. A list stored before GPT Terra, Sol or Luna appeared offers no GPT model until a sync.
 
 ## Data

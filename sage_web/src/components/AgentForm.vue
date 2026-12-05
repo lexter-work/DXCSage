@@ -5,7 +5,7 @@ export type AgentDraft = { id: number | null; name: string; provider: string; mo
 import { computed } from 'vue'
 
 const props = defineProps<{ modelValue: AgentDraft; models: Record<string, string[]> }>()
-const names: Record<string, string> = { anthropic: 'Claude', openai: 'GPT' }
+const names: Record<string, string> = { anthropic: 'Claude', openai: 'GPT', bedrock: 'Claude (Bedrock)' }
 const listed = computed(() => props.models[props.modelValue.provider] ?? [])
 const stale = computed(() => !!props.modelValue.model && !listed.value.includes(props.modelValue.model))
 </script>

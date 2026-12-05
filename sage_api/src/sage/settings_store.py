@@ -3,15 +3,20 @@ import json
 
 from sage.util import iso
 
-SECRET_KEYS = {"providers.anthropic_api_key", "providers.openai_api_key", "email.smtp_password"}
+SECRET_KEYS = {"providers.anthropic_api_key", "providers.openai_api_key", "providers.bedrock_access_key_id",
+               "providers.bedrock_secret_access_key", "email.smtp_password"}
 
 DEFAULTS: dict = {
     "agent.max_turns": 10,
     "providers.max_tokens": 4096,
-    "providers.models": {"anthropic": ["claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5"], "openai": []},     # GPT models arrive with a model sync
+    "providers.models": {"anthropic": ["claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5"], "openai": [],     # GPT models arrive with a model sync
+                         "bedrock": ["anthropic.claude-sonnet-5-5", "anthropic.claude-opus-5-5", "anthropic.claude-haiku-5-5"]},
     "chat.model": "sonnet",                                   # a slot of sage.models.SLOTS: every chat uses its newest model
     "providers.anthropic_api_key": "",
     "providers.openai_api_key": "",
+    "providers.bedrock_region": "",
+    "providers.bedrock_access_key_id": "",
+    "providers.bedrock_secret_access_key": "",
     "wait.backoff": [[60, 10], [300, 60], [3600, 300], [10800, 900], [86400, 3600]],
     "wait.max_wait": 86400,
     "health.max_age": 86400,
@@ -80,7 +85,10 @@ class SettingsStore:
         row = await self._db.fetchone("SELECT value,is_secret FROM settings WHERE key=?", (key,))
         if not row:
             return DEFAULTS[key]
-        return self._box.decrypt(row["value"]) if row["is_secret"] else json.loads(row["value"])
+        value = self._box.decrypt(row["value"]) if row["is_secret"] else json.loads(row["value"])
+        if key == "providers.models":       # a list saved before Bedrock existed still offers it
+            value = {"bedrock": DEFAULTS[key]["bedrock"], **value}
+        return value
 
     async def set(self, key, value, actor):
         if key not in DEFAULTS:

@@ -8,8 +8,11 @@ from sage.providers.base import Done, Provider, TextDelta, ToolSpec, ToolUse
 class AnthropicProvider(Provider):
     name = "anthropic"
 
+    def client(self, api_key: str):
+        return anthropic.AsyncAnthropic(api_key=api_key)
+
     async def stream(self, *, model, system, messages, tools: list[ToolSpec], api_key, max_tokens):
-        client = anthropic.AsyncAnthropic(api_key=api_key)
+        client = self.client(api_key)
         kwargs = {"model": model, "max_tokens": max_tokens, "system": system, "messages": messages}
         if tools:
             kwargs["tools"] = [{"name": t.name, "description": t.description, "input_schema": t.schema} for t in tools]
@@ -23,6 +26,6 @@ class AnthropicProvider(Provider):
         yield Done(final.usage.input_tokens, final.usage.output_tokens)
 
     async def list_models(self, api_key: str) -> list[str]:
-        client = anthropic.AsyncAnthropic(api_key=api_key)
+        client = self.client(api_key)
         page = await client.models.list()
         return [m.id for m in page.data]

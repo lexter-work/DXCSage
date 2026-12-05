@@ -50,7 +50,7 @@ async def sync_models(request: Request, admin: dict = Depends(admin_user)):
     models = dict(await svc.settings.get("providers.models"))
     errors = {}
     for name, provider in svc.providers.items():
-        api_key = await svc.settings.get(key_setting[name])
+        api_key = await svc.settings.get(key_setting[name]) if name in key_setting else None     # Bedrock has no model list
         if not api_key:
             continue
         try:
