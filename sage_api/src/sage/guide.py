@@ -17,7 +17,7 @@ _DEFAULT_GUIDE = {
     "auth_declared": "These values are checked inside a standard SAP report, so no scan can find them. Ask the security team to add them to the RFC user's role.",
     "ssh_login": "Add SSH access for this system on the Systems page (host, user, and a password or private key), then test it and trust the host key. SSH is only used to read files and check processes on the host.",
     "file_readable": "The SSH user must be able to read this file on the host. Check the path and the file permissions (the SSH user usually needs to be in the group of the SAP administration user).",
-    "auth_coverage": "Compares every authorization value the workflow needs with the RFC user. Send the missing values to the security team in one request (see the table on this page).",
+    "auth_coverage": "Compares every authorization value the workflow needs with the RFC user. If values are missing, send them to the security team in one request (see the table on this page).",
 }
 
 
