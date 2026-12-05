@@ -3,6 +3,7 @@ import asyncio
 
 from pydantic import BaseModel
 
+from sage.models import latest
 from sage.providers.base import Done, TextDelta
 from sage.runtime.errors import RunCancelled, WorkflowFailed
 from sage.tasks.base import Task
@@ -43,7 +44,7 @@ class AgentAnalyze(Task):
         key = await ctx.settings.get(f"providers.{name}_api_key") if provider else ""
         if not key:
             raise WorkflowFailed(f"No API key is set for {name}.")
-        if model not in (await ctx.settings.get("providers.models")).get(name, []):
+        if model not in latest({name: (await ctx.settings.get("providers.models")).get(name, [])}).values():
             raise WorkflowFailed(f"The model {model} is not in the model list.")
         return provider, key
 

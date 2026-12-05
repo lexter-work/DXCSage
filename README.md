@@ -16,7 +16,7 @@ Open `http://localhost:29701`. Copy `.env.example` to `.env` and set the bootstr
 
 ## First steps
 1. Sign in as the bootstrap admin and change the password.
-2. Settings: set the Claude and/or GPT API key.
+2. Settings: set the Claude and/or GPT API key, run **Sync models from API**, and choose the **Chat model** (newest Claude Sonnet or Opus, or GPT Terra or Sol; users cannot change it).
 3. Systems: register a SAP system and its RFC account.
 4. Workflows: open a workflow (for example `sap_readiness_check`), set it up on the system, follow the guide, run the health check, enable it.
 5. Chat: ask for it on that system, for example a readiness check.

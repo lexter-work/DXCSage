@@ -11,7 +11,7 @@ import { toast } from '../../toast'
 
 const groups = [
   { id: 'providers', name: 'Providers', icon: 'settings', hint: 'API keys and models',
-    description: 'Manage provider credentials, available models, and reply limits.', prefixes: ['providers.'] },
+    description: 'Manage provider credentials, the chat model, available models, and reply limits.', prefixes: ['providers.', 'chat.'] },
   { id: 'agent', name: 'Agent and waiting', icon: 'runs', hint: 'Run and wait limits',
     description: 'Set run limits and polling intervals for workflows that wait on SAP.', prefixes: ['agent.', 'wait.'] },
   { id: 'sap', name: 'SAP and health', icon: 'systems', hint: 'Reads and checks',
@@ -26,6 +26,7 @@ const labels: Record<string, string> = {
   'providers.anthropic_api_key': 'Claude API key',
   'providers.openai_api_key': 'OpenAI API key',
   'providers.models': 'Available models',
+  'chat.model': 'Chat model',
   'providers.max_tokens': 'Max tokens per reply',
   'agent.max_turns': 'Max agent turns',
   'wait.backoff': 'Polling intervals',
@@ -77,6 +78,10 @@ const editing = ref<Setting | null>(null)
 const draft = ref('')
 const validation = ref('')
 const editorFormId = useId()
+type Slot = { slot: string; label: string; model: string | null }
+const slots = ref<Slot[]>([])
+const slotText = (s: Slot) => `${s.label} (${s.model ?? 'not in the model list'})`
+const loadSlots = async () => { slots.value = await get<Slot[]>('api/settings/chat-slots') }
 
 function isSet(value: unknown) {
   return typeof value === 'object' && value !== null && 'set' in value && value.set === true
@@ -101,6 +106,8 @@ const missingProviders = computed(() => [
 ].filter(([key]) => Object.hasOwn(raw.value, key) && !isSet(raw.value[key])).map(([, name]) => name))
 
 function valueSummary({ key, value }: Setting) {
+  const slot = key === 'chat.model' ? slots.value.find(s => s.slot === value) : undefined
+  if (slot) return slotText(slot)
   if (value === '') return 'Empty'
   if (typeof value === 'number' && units[key]) return `${value} ${units[key]}`
   if (value && typeof value === 'object') {
@@ -125,6 +132,7 @@ async function load() {
   state.value = 'loading'
   try {
     raw.value = await get<Record<string, unknown>>('api/settings')
+    await loadSlots()
     state.value = 'ready'
   } catch (error) {
     state.value = 'failed'
@@ -138,6 +146,7 @@ async function syncModels() {
   try {
     const { models, errors } = await post<{ models: unknown; errors: Record<string, string> }>('api/settings/providers/sync-models', {})
     raw.value['providers.models'] = models
+    await loadSlots()
     toast(Object.keys(errors).length ? `Synced, but: ${Object.values(errors).join('; ')}` : 'Model list synced')
   } catch (error) {
     toast(error)
@@ -149,7 +158,7 @@ async function syncModels() {
 function open(item: Setting) {
   if (busy.value) return
   editing.value = item
-  draft.value = item.credential ? '' : JSON.stringify(item.value, null, 2)
+  draft.value = item.credential ? '' : item.key === 'chat.model' ? String(item.value) : JSON.stringify(item.value, null, 2)
   validation.value = ''
 }
 
@@ -164,7 +173,7 @@ async function save() {
   const item = editing.value
   if (!item || busy.value) return
   let value: unknown = draft.value
-  if (!item.credential) {
+  if (!item.credential && item.key !== 'chat.model') {
     try {
       value = JSON.parse(draft.value)
     } catch {
@@ -180,6 +189,7 @@ async function save() {
     editing.value = null
     draft.value = ''
     toast('Saved')
+    if (item.key === 'providers.models') await loadSlots()
   } catch (error) {
     toast(error)
   } finally {
@@ -264,6 +274,12 @@ onMounted(load)
             New secret value (never shown again)
             <input v-model="draft" class="field" type="password" autocomplete="new-password" :disabled="busy === 'save'">
           </label>
+          <label v-else-if="editing.key === 'chat.model'" class="lbl">
+            Model for all chats
+            <select v-model="draft" class="field" :disabled="busy === 'save'">
+              <option v-for="s in slots" :key="s.slot" :value="s.slot" :disabled="!s.model">{{ slotText(s) }}</option>
+            </select>
+          </label>
           <label v-else class="lbl">
             Value (JSON)
             <textarea v-model="draft" class="field mono json-field" rows="12" spellcheck="false"
@@ -274,6 +290,7 @@ onMounted(load)
         </form>
         <div class="callout info">
           {{ editing.credential ? 'Stored encrypted with the master key. The current value is never shown.'
+             : editing.key === 'chat.model' ? 'The change is written to the audit log.'
              : 'Saved values are validated as JSON. The change is written to the audit log.' }}
         </div>
       </template>

@@ -113,8 +113,6 @@ td.num,th.num{text-align:right;font-family:var(--mono);font-variant-numeric:tabu
 .threads{border-right:1px solid var(--line);display:flex;flex-direction:column;min-width:0;background:var(--bg)}
 .threads .top{padding:16px;display:grid;gap:10px;border-bottom:1px solid var(--line)}
 .threads .top .btn{justify-content:center}
-.threads .sel{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.threads .sel .field{height:30px;font-size:12.5px;width:100%}
 .tlist{overflow:auto;padding:8px}
 .tgroup{font-size:11.5px;font-weight:600;color:var(--ink-2);padding:12px 8px 4px}
 .thread{display:grid;grid-template-columns:1fr auto;gap:2px 8px;width:100%;text-align:left;border:0;background:none;border-radius:4px;padding:9px 10px;cursor:pointer}
@@ -330,7 +328,6 @@ textarea.field{height:auto;padding:10px;font-family:var(--mono);font-size:12.5px
 [hidden]{display:none!important}
 .guide>*,.gside>*{min-width:0}
 .step .mark{grid-column:1;grid-row:1}.step .t{grid-column:2;grid-row:1}.step .r{grid-column:3;grid-row:1}.step .d{grid-column:2/-1;grid-row:2}
-.threads .sel{grid-template-columns:92px minmax(0,1fr)}
 h1 .mono{font-size:inherit}
 @media (min-width:1001px){.guide{grid-template-columns:minmax(0,1fr) minmax(0,400px)}}
 @media (min-width:1400px){.guide{grid-template-columns:minmax(0,1fr) minmax(0,520px)}}
@@ -339,7 +336,6 @@ h1 .mono{font-size:inherit}
 .sidecard td:last-child{white-space:normal;word-break:break-all}
 select.field{appearance:none;-webkit-appearance:none;padding-left:8px;padding-right:26px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%234B4D5E' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 8px center;background-size:12px}
 :root[data-theme="dark"] select.field{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23B4B2C0' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E")}
-.threads .sel{grid-template-columns:88px minmax(0,1fr)}
 @media (max-width:1000px){nav.side{scrollbar-width:none}nav.side::-webkit-scrollbar{display:none}}
 
 /* ---------- responsive ---------- */
@@ -452,8 +448,6 @@ html{caret-color:var(--accent);scrollbar-color:var(--line-2) transparent}
 .trow:hover .del,.trow:focus-within .del{opacity:1}
 @media (hover:none),(max-width:1000px){.trow .del{opacity:.7}}
 .dot.off{background:transparent;border:1.5px solid var(--line-2)}
-.plainsel{border:0;background-color:transparent;height:auto;padding:0 16px 0 0;font-size:12.5px;cursor:pointer;color:var(--ink);background-position:right 0 center}
-.chip .plainsel{max-width:180px}
 .chatsbtn .count{margin-left:2px;font:11px var(--mono);color:var(--ink-2)}
 .notice{padding:12px 28px 0}
 .step.run .mark{border-color:var(--accent)}

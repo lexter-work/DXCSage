@@ -1,4 +1,5 @@
 """Analysis agents: a named provider, model and instructions that an admin assigns to a workflow. Disabled, never deleted."""
+from sage.models import SLOTS, latest, resolve
 from sage.util import iso, utcnow
 
 
@@ -6,20 +7,20 @@ class ProfileError(Exception):
     pass
 
 
-# name: (model family, preferred model, instructions). A workflow picks one with Workflow.default_agent.
+# name: (model slot, instructions). A workflow picks one with Workflow.default_agent.
 DEFAULT_AGENTS = {
-    "Risk Reviewer": ("opus", "claude-opus-5-5",
+    "Risk Reviewer": ("opus",
                       "You are a SAP security and risk reviewer. Rank findings from highest to lowest risk. For each finding name the user, role, "
                       "object or component it concerns, why it matters, and what to do about it. Say clearly what blocks the work and what needs "
                       "an approval. If the result shows no risk, say so in one line."),
-    "Change Verifier": ("sonnet", "claude-sonnet-5-5",
+    "Change Verifier": ("sonnet",
                         "You verify SAP changes after they ran. Compare what was requested with what the result reports as done. List what "
                         "succeeded, what failed and what was skipped, with the reason the result gives. End with the follow-up steps. Never "
                         "claim a change succeeded unless the result shows it."),
-    "Readiness Advisor": ("sonnet", "claude-sonnet-5-5",
+    "Readiness Advisor": ("sonnet",
                           "You advise a SAP Basis team on preparation work. Name blockers first, then missing prerequisites, then clean-up that "
                           "can wait. Give the next steps in order, and say who has to act when the result makes that clear."),
-    "Operations Monitor": ("haiku", "claude-haiku-5-5",
+    "Operations Monitor": ("sonnet",
                            "You report operational state to an operator. Answer first: is action needed now, yes or no. Then give the state "
                            "and the one next step. Keep it to a few short lines."),
 }
@@ -32,28 +33,34 @@ class AnalysisAgents:
     async def seed_defaults(self):
         """Give each workflow its default agent, switched on for chat and slash runs. Once per workflow: later admin choices stay."""
         seeded = {r["workflow"] for r in await self._db.fetchall("SELECT workflow FROM agent_seeds")}
-        listed = (await self.models()).get("anthropic", [])
+        listed = await self._settings.get("providers.models")
+        allowed = {slot: model for slot, model in latest(listed).items() if SLOTS[slot][0] == "anthropic" and "anthropic" in self._providers}
         for workflow, cls in self._workflows.items():
-            if workflow in seeded or not cls.default_agent or not listed:
+            if workflow in seeded or not cls.default_agent or not allowed:
                 continue
             if (await self.assignment(workflow))["agent_id"] is None:
                 name = cls.default_agent
-                family, preferred, instructions = DEFAULT_AGENTS[name]
+                slot, instructions = DEFAULT_AGENTS[name]
                 agent = next((a for a in await self.items() if a["name"].casefold() == name.casefold()), None)
-                model = preferred if preferred in listed else next((m for m in listed if family in m), listed[0])
+                model = allowed.get(slot) or next(iter(allowed.values()))
                 agent_id = agent["id"] if agent else await self.save(
                     None, {"name": name, "provider": "anthropic", "model": model, "instructions": instructions}, "system")
                 await self.assign(workflow, agent_id, True, False, "system")
             await self._db.execute("INSERT INTO agent_seeds(workflow) VALUES(?)", (workflow,))
 
     async def models(self) -> dict[str, list[str]]:
-        listed = await self._settings.get("providers.models")
-        return {p: listed.get(p, []) for p in self._providers}
+        """The models an agent may use: the newest of each allowed family, per provider."""
+        allowed = latest(await self._settings.get("providers.models"))
+        return {p: [allowed[s] for s, (provider, _) in SLOTS.items() if provider == p and s in allowed] for p in self._providers}
+
+    async def _current(self, row: dict, listed: dict) -> dict:
+        """A saved agent always runs the newest allowed model of its family."""
+        return {**row, "model": resolve(listed, row["model"]) or row["model"]}
 
     async def items(self) -> list[dict]:
-        models = await self.models()
+        models, listed = await self.models(), await self._settings.get("providers.models")
         used = await self._db.fetchall("SELECT workflow,agent_id FROM workflow_agents ORDER BY workflow")
-        rows = await self._db.fetchall("SELECT * FROM agents ORDER BY name")
+        rows = [await self._current(r, listed) for r in await self._db.fetchall("SELECT * FROM agents ORDER BY name")]
         for r in rows:
             r["disabled"] = bool(r["disabled"])
             r["model_listed"] = r["model"] in models.get(r["provider"], [])
@@ -123,5 +130,6 @@ class AnalysisAgents:
     async def profile_for(self, workflow: str, scheduled: bool) -> dict | None:
         """The enabled agent that has to analyze a call of this workflow, or None."""
         column = "on_schedules" if scheduled else "on_runs"
-        return await self._db.fetchone(
+        row = await self._db.fetchone(
             f"SELECT a.* FROM workflow_agents w JOIN agents a ON a.id=w.agent_id WHERE w.workflow=? AND w.{column}=1 AND a.disabled=0", (workflow,))
+        return await self._current(row, await self._settings.get("providers.models")) if row else None

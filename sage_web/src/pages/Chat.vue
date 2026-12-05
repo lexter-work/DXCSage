@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { del, get, patch, post } from '../api'
+import { del, get, post } from '../api'
 import { BUILTIN_COMMANDS, commandSuggestions, parseCommand, type Command, type CommandSuggestion } from '../commands'
 import { applyEvent, buildItems, type Item, type Msg, type RunDetail, type ToolItem } from '../messages'
 import { layout, toggleThreads, setThreadsCollapsed } from '../layout'
@@ -14,7 +14,7 @@ const PROVIDER_NAMES: Record<string, string> = { anthropic: 'Claude', openai: 'G
 const pname = (p: string) => PROVIDER_NAMES[p] ?? p
 
 const chats = ref<any[]>([]), current = ref<any | null>(null), items = ref<Item[]>([])
-const providers = ref<Record<string, string[]>>({}), provider = ref(''), model = ref('')
+const chatModel = ref<{ provider: string; model: string | null; ready: boolean } | null>(null)
 const text = ref(''), activeRun = ref<number | null>(null), resumeAt = ref<string | null>(null)
 const commands = ref<Command[]>(BUILTIN_COMMANDS), messageInput = ref<HTMLTextAreaElement | null>(null), sending = ref(false)
 const commandIndex = ref(0), suggestionsDismissed = ref(false)
@@ -52,14 +52,17 @@ const analysisOf = (it: ToolItem) => it.runId != null
   : null
 
 const dotOf = (s?: string) => s === 'waiting' || s === 'running' ? 'warn' : s === 'done' ? 'ok' : s === 'failed' ? 'bad' : 'off'
-const subOf = (c: any) => `${{ waiting: 'Waiting for a workflow', running: 'Running', done: 'Done', failed: 'Failed', cancelled: 'Cancelled' }[c.last_run_status as string] ?? 'No messages yet'} · ${c.model}`
+const subOf = (c: any) => `${{ waiting: 'Waiting for a workflow', running: 'Running', done: 'Done', failed: 'Failed', cancelled: 'Cancelled' }[c.last_run_status as string] ?? 'No messages yet'}`
 const groups = computed(() => {
   const day = (c: any) => Math.floor((Date.now() - Date.parse(c.created_at)) / 86400000)
   const g = [['Today', chats.value.filter(c => day(c) < 1)], ['This week', chats.value.filter(c => day(c) >= 1 && day(c) < 7)], ['Earlier', chats.value.filter(c => day(c) >= 7)]] as const
   return g.filter(([, l]) => l.length)
 })
 
-async function loadChats() { chats.value = await get('api/chats') }
+async function loadChats() {
+  const [list, active] = await Promise.all([get('api/chats'), get('api/chat-model')])
+  chats.value = list; chatModel.value = active
+}
 async function loadRunInfo(id: number) {
   const request = Symbol()
   runInfoRequests.set(id, request)
@@ -120,16 +123,11 @@ async function select(c: any) {
 }
 const creatingChat = ref(false)
 async function newChat() {
-  if (!provider.value || !model.value) return toast('Choose a provider and model first.')
   creatingChat.value = true
   try {
-    const { id } = await post('api/chats', { provider: provider.value, model: model.value })
+    const { id } = await post('api/chats', {})
     await loadChats(); setThreadsCollapsed(false); await select(chats.value.find(c => c.id === id))
   } catch (e) { toast(e) } finally { creatingChat.value = false }
-}
-async function changeModel() {
-  if (!current.value) return
-  try { await patch(`api/chats/${current.value.id}`, { provider: current.value.provider, model: current.value.model }) } catch (e) { toast(e) }
 }
 // Excel change requests: attach a file (or just describe the changes in the message), and download a template.
 const pending = ref<any[]>([]), fileInput = ref<HTMLInputElement | null>(null), uploading = ref(false)
@@ -228,9 +226,6 @@ watch(busy, (b) => { if (b) startTick(); else clearInterval(tick) })
 onMounted(async () => {
   window.addEventListener('keydown', onEsc); small.addEventListener('change', onSmall)
   get('api/commands').then(list => { commands.value = [...BUILTIN_COMMANDS, ...list] }).catch(toast)
-  providers.value = await get('api/providers')
-  provider.value = Object.keys(providers.value)[0] ?? ''
-  model.value = providers.value[provider.value]?.[0] ?? ''
   await loadChats()
   if (chats.value[0]) await select(chats.value[0])
 })
@@ -256,12 +251,7 @@ onBeforeUnmount(() => { closeStream(); clearInterval(tick); window.removeEventLi
                 :aria-current="current?.id === c.id ? 'true' : undefined" @click="select(c)"><span class="dot" :class="dotOf(c.last_run_status)" /></button>
       </div>
       <div class="top">
-        <div class="sel">
-          <select v-model="provider" class="field" aria-label="Provider" @change="model = providers[provider]?.[0] ?? ''">
-            <option v-for="(_, p) in providers" :key="p" :value="p">{{ pname(p) }}</option></select>
-          <select v-model="model" class="field" aria-label="Model"><option v-for="m in providers[provider] ?? []" :key="m">{{ m }}</option></select>
-        </div>
-        <button class="btn primary" :disabled="creatingChat" @click="newChat"><span v-if="creatingChat" class="spinner" /><Icon v-else name="plus" />New chat</button>
+        <button class="btn primary" :disabled="creatingChat || !chatModel?.ready" @click="newChat"><span v-if="creatingChat" class="spinner" /><Icon v-else name="plus" />New chat</button>
       </div>
       <div class="tlist">
         <template v-for="[label, list] in groups" :key="label">
@@ -281,16 +271,13 @@ onBeforeUnmount(() => { closeStream(); clearInterval(tick); window.removeEventLi
         <button ref="openBtn" class="btn sm chatsbtn" aria-controls="threads" :aria-expanded="thopen" @click="thopen = true"><Icon name="chat" />Chats<span class="count">{{ chats.length }}</span></button>
         <h2 v-if="current">{{ current.title }}</h2>
         <template v-if="current">
-          <span class="chip"><span class="k">Model</span>
-            <select v-model="current.provider" class="plainsel" aria-label="Provider" @change="current.model = providers[current.provider]?.[0] ?? current.model; changeModel()">
-              <option v-for="(_, p) in providers" :key="p" :value="p">{{ pname(p) }}</option></select>·
-            <select v-model="current.model" class="plainsel mono" aria-label="Model" @change="changeModel"><option v-for="m in providers[current.provider] ?? []" :key="m">{{ m }}</option></select></span>
+          <span v-if="chatModel?.model" class="chip"><span class="k">Model</span> {{ pname(chatModel.provider) }} · <span class="mono">{{ chatModel.model }}</span></span>
           <span v-if="activeRun" class="chip"><span class="k">Run</span> <span class="mono">#{{ activeRun }}</span></span>
           <button v-if="activeRun" class="btn sm danger" :disabled="cancelling" @click="cancel"><span v-if="cancelling" class="spinner" />Cancel run</button>
         </template>
       </div>
 
-      <div v-if="!Object.keys(providers).length" class="notice"><div class="callout"><span><b>No provider is configured.</b> An admin must set an API key under Settings.</span></div></div>
+      <div v-if="chatModel && !chatModel.ready" class="notice"><div class="callout"><span><b>The chat model is not available.</b> An admin must set the {{ pname(chatModel.provider) }} API key, sync the models, or choose another chat model under Settings.</span></div></div>
 
       <div v-if="current" class="msgs">
         <button v-if="boundary && boundary.index > 0" type="button" class="btn sm context-toggle" :aria-expanded="showEarlier"

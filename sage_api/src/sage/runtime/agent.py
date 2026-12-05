@@ -6,6 +6,7 @@ import logging
 
 from pydantic import ValidationError
 
+from sage.models import chat_model
 from sage.providers.base import Done, TextDelta, ToolSpec, ToolUse
 from sage.runtime.analysis import analyze, tool_content
 from sage.runtime.context import WorkflowContext
@@ -16,6 +17,8 @@ from sage.util import iso, parse_iso, utcnow
 from sage.workflow_setup import AccessError
 
 log = logging.getLogger("sage.agent")
+
+NO_CHAT_MODEL = "The chat model is not available. An admin must sync the models or choose another chat model in Settings."
 
 BUILTIN_COMMANDS = frozenset({"clear", "compact"})
 SUMMARY_PROMPT = ("Write a concise continuation summary of the supplied conversation. Preserve decisions, unresolved requests, "
@@ -49,18 +52,24 @@ class AgentService:
         await self._db.execute("INSERT INTO run_events(run_id,type,data,created_at) VALUES(?,?,?,?)",
                                (run_id, type_, json.dumps(data or {}, default=str), iso(self._clock())))
 
-    async def _chat_for_run(self, tx, chat_id, user):
+    async def _chat_for_run(self, tx, chat_id, user, current):
+        """current is chat_model(), read before the transaction. Every chat, old ones too, follows the admin's model."""
         chat = await tx.fetchone("SELECT * FROM chats WHERE id=? AND user_id=? AND deleted_at IS NULL", (chat_id, user["id"]))
         if not chat:
             raise LookupError("chat")
         if await tx.fetchone("SELECT id FROM runs WHERE chat_id=? AND status IN ('running','waiting')", (chat_id,)):
             raise RuntimeError("This chat already has an active run.")
+        if current["model"]:
+            await tx.execute("UPDATE chats SET provider=?, model=? WHERE id=?", (current["provider"], current["model"], chat_id))
+            chat = {**chat, "provider": current["provider"], "model": current["model"]}
         return chat
 
     async def create_run(self, chat_id, user, text, files=()) -> int:
-        now = iso(self._clock())
+        now, current = iso(self._clock()), await chat_model(self._settings)
         async with self._db.tx() as t:
-            chat = await self._chat_for_run(t, chat_id, user)
+            chat = await self._chat_for_run(t, chat_id, user, current)
+            if not current["model"]:
+                raise RuntimeError(NO_CHAT_MODEL)
             for fid in files:                                    # an attachment must be the user's own, from this chat
                 up = await t.fetchone("SELECT filename,kind,rows,errors FROM uploads WHERE id=? AND user_id=? AND chat_id=?", (fid, user["id"], chat_id))
                 if not up:
@@ -94,9 +103,11 @@ class AgentService:
         return await self._create_direct_run(chat_id, user, name, {}, source="builtin")
 
     async def _create_direct_run(self, chat_id, user, name, params, *, source, review=None):
-        now = iso(self._clock())
+        now, current = iso(self._clock()), await chat_model(self._settings)
         async with self._db.tx() as t:
-            chat = await self._chat_for_run(t, chat_id, user)
+            chat = await self._chat_for_run(t, chat_id, user, current)
+            if source == "builtin" and name == "compact" and not current["model"]:
+                raise RuntimeError(NO_CHAT_MODEL)
             if review:
                 prior = await t.fetchone(
                     "SELECT c.input,c.output FROM tool_calls c JOIN runs r ON r.id=c.run_id "

@@ -7,6 +7,7 @@ from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
 
 from sage.deps import admin_user
+from sage.models import SLOTS, latest
 
 router = APIRouter(prefix="/api")
 
@@ -27,11 +28,19 @@ async def get_settings(request: Request, admin: dict = Depends(admin_user)):
 
 @router.put("/settings")
 async def put_setting(body: SettingBody, request: Request, admin: dict = Depends(admin_user)):
+    if body.key == "chat.model" and body.value not in list(SLOTS):
+        raise HTTPException(400, "model_not_allowed")
     try:
         await _svc(request).settings.set(body.key, body.value, admin["username"])
     except KeyError:
         raise HTTPException(400, "unknown_setting")
     return {"ok": True}
+
+
+@router.get("/settings/chat-slots")
+async def chat_slots(request: Request, admin: dict = Depends(admin_user)):
+    allowed = latest(await _svc(request).settings.get("providers.models"))
+    return [{"slot": slot, "label": label, "model": allowed.get(slot)} for slot, (_, label) in SLOTS.items()]
 
 
 @router.post("/settings/providers/sync-models")

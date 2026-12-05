@@ -30,9 +30,18 @@ Added after the first release. Every installed workflow declares `default_agent`
 | Risk Reviewer | `claude-opus-5-5` | `sap_user_role_review`, `sap_role_auth_review`, `sap_user_sod_check`, `sap_addon_uninstall_guide` |
 | Change Verifier | `claude-sonnet-5-5` | `sap_user_role_change`, `sap_role_auth_change` |
 | Readiness Advisor | `claude-sonnet-5-5` | `sap_readiness_check`, `sap_auth_requirements`, `sap_obsolete_tcodes` |
-| Operations Monitor | `claude-haiku-5-5` | `sap_sum_status`, `sap_record_policy_review` |
+| Operations Monitor | `claude-sonnet-5-5` | `sap_sum_status`, `sap_record_policy_review` |
 
-At API start, a workflow that was never seeded gets its default agent, created if no agent of that name exists, with the chat and slash switch on and the scheduled switch off. `agent_seeds` records the workflow, so later admin choices, including no agent, are never overridden. A workflow that already has an assignment keeps it. When the preferred model is not in `providers.models`, the first listed Anthropic model of the same family is used, else the first listed one. A scheduled SUM status result counts as changed when its state or phase changes.
+At API start, a workflow that was never seeded gets its default agent, created if no agent of that name exists, with the chat and slash switch on and the scheduled switch off. `agent_seeds` records the workflow, so later admin choices, including no agent, are never overridden. A workflow that already has an assignment keeps it. Each default agent gets the newest model of its family (see Allowed models). When the list has none, another allowed Claude model is used; when it has no allowed Claude model, the workflow is not seeded and is tried again at the next start. A scheduled SUM status result counts as changed when its state or phase changes.
+
+## Allowed models
+
+Added after the default agents. Chats and agents may use only four models: the newest Claude Sonnet, Claude Opus, GPT Terra and GPT Sol in `providers.models` (`sage/models.py`). Terra and Sol versions are compared separately. An undated id wins over a dated snapshot of the same version.
+
+- The admin sets the chat model in Settings (`chat.model`: `sonnet`, `opus`, `terra` or `sol`; default `sonnet`). Users cannot choose. Every chat, old ones too, and `/compact` use it. The chat API ignores a provider or model sent by a client.
+- When the list has no model for the setting, new chats and messages are refused. Slash workflow commands still run.
+- Agents offer only these models. A saved agent runs the newest model of its family; Haiku is replaced by Sonnet. A stored analysis keeps the model that ran.
+- **Sync models from API** makes a new release take effect. A list stored before GPT Terra or Sol appeared offers no GPT model until a sync.
 
 ## Data
 

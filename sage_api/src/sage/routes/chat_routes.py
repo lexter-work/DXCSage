@@ -6,6 +6,7 @@ from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, ValidationError
 
 from sage.deps import current_user
+from sage.models import chat_model
 from sage.reports import build as build_report
 from sage.runtime.agent import BUILTIN_COMMANDS
 from sage.sap.excel_requests import KINDS, build_template
@@ -18,14 +19,10 @@ router = APIRouter(prefix="/api")
 
 class NewChat(BaseModel):
     title: str = "New chat"
-    provider: str
-    model: str
 
 
 class ChatPatch(BaseModel):
     title: str | None = None
-    provider: str | None = None
-    model: str | None = None
 
 
 class Text(BaseModel):
@@ -42,14 +39,6 @@ def _svc(request):
     return request.app.state.services
 
 
-async def _check_model(svc, provider, model):
-    models = await svc.settings.get("providers.models")
-    if provider not in models or model not in models[provider]:
-        raise HTTPException(400, "model_not_allowed")
-    if not await svc.settings.get(f"providers.{provider}_api_key"):
-        raise HTTPException(400, "provider_not_configured")
-
-
 async def _own_chat(svc, chat_id, user):
     chat = await svc.db.fetchone("SELECT * FROM chats WHERE id=? AND user_id=? AND deleted_at IS NULL", (chat_id, user["id"]))
     if not chat:
@@ -57,11 +46,10 @@ async def _own_chat(svc, chat_id, user):
     return chat
 
 
-@router.get("/providers")
-async def providers(request: Request, user: dict = Depends(current_user)):
-    svc = _svc(request)
-    models = await svc.settings.get("providers.models")
-    return {p: m for p, m in models.items() if await svc.settings.get(f"providers.{p}_api_key")}
+@router.get("/chat-model")
+async def current_chat_model(request: Request, user: dict = Depends(current_user)):
+    """The model the admin chose for every chat. Users cannot choose one."""
+    return await chat_model(_svc(request).settings)
 
 
 @router.get("/chats")
@@ -76,9 +64,13 @@ async def list_chats(request: Request, user: dict = Depends(current_user)):
 @router.post("/chats")
 async def create_chat(body: NewChat, request: Request, user: dict = Depends(current_user)):
     svc = _svc(request)
-    await _check_model(svc, body.provider, body.model)
+    current = await chat_model(svc.settings)
+    if not current["model"]:
+        raise HTTPException(400, "chat_model_unavailable")
+    if not current["ready"]:
+        raise HTTPException(400, "provider_not_configured")
     cid = await svc.db.execute("INSERT INTO chats(user_id,title,provider,model,created_at) VALUES(?,?,?,?,?)",
-                               (user["id"], body.title, body.provider, body.model, iso(svc.clock())))
+                               (user["id"], body.title, current["provider"], current["model"], iso(svc.clock())))
     await svc.audit.write("chat.create", user["username"], detail={"chat_id": cid})
     return {"id": cid}
 
@@ -87,11 +79,7 @@ async def create_chat(body: NewChat, request: Request, user: dict = Depends(curr
 async def patch_chat(chat_id: int, body: ChatPatch, request: Request, user: dict = Depends(current_user)):
     svc = _svc(request)
     chat = await _own_chat(svc, chat_id, user)
-    provider, model = body.provider or chat["provider"], body.model or chat["model"]
-    if body.provider or body.model:
-        await _check_model(svc, provider, model)
-    await svc.db.execute("UPDATE chats SET title=?, provider=?, model=? WHERE id=?",
-                         (body.title or chat["title"], provider, model, chat_id))
+    await svc.db.execute("UPDATE chats SET title=? WHERE id=?", (body.title or chat["title"], chat_id))
     return {"ok": True}
 
 

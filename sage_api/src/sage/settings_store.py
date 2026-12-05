@@ -8,10 +8,8 @@ SECRET_KEYS = {"providers.anthropic_api_key", "providers.openai_api_key", "email
 DEFAULTS: dict = {
     "agent.max_turns": 10,
     "providers.max_tokens": 4096,
-    "providers.models": {
-        "anthropic": ["claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5"],
-        "openai": ["gpt-5"],
-    },
+    "providers.models": {"anthropic": ["claude-sonnet-5-5", "claude-opus-5-5"], "openai": []},     # GPT models arrive with a model sync
+    "chat.model": "sonnet",                                   # a slot of sage.models.SLOTS: every chat uses its newest model
     "providers.anthropic_api_key": "",
     "providers.openai_api_key": "",
     "wait.backoff": [[60, 10], [300, 60], [3600, 300], [10800, 900], [86400, 3600]],
