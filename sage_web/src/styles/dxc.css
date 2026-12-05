@@ -564,3 +564,14 @@ tbody tr.click:focus-visible td{background:var(--sunken)}
 .thinking{display:flex;align-items:center;gap:4px;font-size:13px;color:var(--ink-2)}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 @media (prefers-reduced-motion:reduce){.thinking .spinner{animation:none}}
+.step .t small{color:var(--ink-2);font-weight:400}
+.step .stack{grid-column:2;grid-row:1;min-width:0}
+.stack summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:8px}
+.stack summary::-webkit-details-marker{display:none}
+.stack summary b{font-family:var(--mono);font-size:12px}
+.stack summary svg{width:14px;height:14px}
+.stack[open] summary svg{transform:rotate(90deg)}
+.stack ol{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:4px}
+.stack ol li{display:flex;justify-content:space-between;gap:14px}
+.stack ol li .t{font-weight:400;color:var(--ink-2)}
+.stack ol li.err .t,.stack ol li.err .r{color:var(--red)}

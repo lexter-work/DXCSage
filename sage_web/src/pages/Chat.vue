@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { del, get, post } from '../api'
 import { BUILTIN_COMMANDS, parseCommand, suggest, type Command, type CommandSuggestion, type LookupResult } from '../commands'
-import { applyEvent, buildItems, type Item, type Msg, type RunDetail, type ToolItem } from '../messages'
+import { applyEvent, buildItems, stackSteps, type Item, type Msg, type RunDetail, type ToolItem } from '../messages'
 import { layout, toggleThreads, setThreadsCollapsed } from '../layout'
 import AnalysisBlock from '../components/AnalysisBlock.vue'
 import ConfirmModal from '../components/ConfirmModal.vue'
@@ -77,6 +77,7 @@ const analysisOf = (it: ToolItem) => it.runId != null
   ? runInfo.value[it.runId]?.tool_calls.find(c => c.id === it.callId)?.analysis
   : null
 
+const stepClass = (s: string) => ({ done: s === 'ok', wait: s === 'waiting', run: s === 'running', err: s === 'error' })
 const dotOf = (s?: string) => s === 'waiting' || s === 'running' ? 'warn' : s === 'done' ? 'ok' : s === 'failed' ? 'bad' : 'off'
 const subOf = (c: any) => `${{ waiting: 'Waiting for a workflow', running: 'Running', done: 'Done', failed: 'Failed', cancelled: 'Cancelled' }[c.last_run_status as string] ?? 'No messages yet'}`
 const groups = computed(() => {
@@ -461,11 +462,25 @@ onBeforeUnmount(() => { closeStream(); clearInterval(tick); window.removeEventLi
               <div v-if="!it.command"><small>Tokens in / out</small><b>{{ tokens(it) }}</b></div>
             </div>
             <ol v-if="it.steps.length" class="steps">
-              <li v-for="s in it.steps" :key="s.seq" class="step" :class="{ done: s.status === 'ok', wait: s.status === 'waiting', run: s.status === 'running', err: s.status === 'error' }">
-                <span class="mark"><Icon v-if="s.status === 'ok'" name="check" /><Icon v-else-if="s.status === 'error'" name="alert" /><i v-else /></span>
-                <span class="t">{{ s.task }}</span>
-                <span class="r">{{ s.attempts ? `check ${s.attempts}` : stepMs(s.ms) }}</span>
-                <span v-if="s.status === 'waiting'" class="d">The SAP job is still running.
+              <li v-for="g in stackSteps(it.steps)" :key="g.seq" class="step" :class="stepClass(g.status)">
+                <span class="mark"><Icon v-if="g.status === 'ok'" name="check" /><Icon v-else-if="g.status === 'error'" name="alert" /><i v-else /></span>
+                <template v-if="g.steps.length === 1">
+                  <span class="t">{{ g.task }}<small v-if="g.steps[0].target"> {{ g.steps[0].target }}</small></span>
+                  <span class="r">{{ g.steps[0].attempts ? `check ${g.steps[0].attempts}` : stepMs(g.ms) }}</span>
+                </template>
+                <template v-else>
+                  <details class="stack">
+                    <summary><span class="t">{{ g.task }}</span><b>×{{ g.steps.length }}</b><Icon name="chev" /></summary>
+                    <ol>
+                      <li v-for="(s, n) in g.steps" :key="s.seq" :class="{ err: s.status === 'error' }">
+                        <span class="t">{{ n + 1 }}. {{ s.target ?? s.task }}</span>
+                        <span class="r">{{ s.status === 'error' ? 'failed' : s.status !== 'ok' ? s.status : s.attempts ? `check ${s.attempts}` : stepMs(s.ms) }}</span>
+                      </li>
+                    </ol>
+                  </details>
+                  <span class="r">{{ stepMs(g.ms) }}</span>
+                </template>
+                <span v-if="g.status === 'waiting'" class="d">The SAP job is still running.
                   <span class="waitbox"><span>Next check <b>{{ hm(resumeAt ?? (it.runId != null ? runInfo[it.runId]?.run.resume_at : null)) }}</b> {{ tz }}</span></span></span>
               </li>
             </ol>

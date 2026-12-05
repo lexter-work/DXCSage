@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyEvent, buildItems, groupSteps, type Item, type Msg, type RunDetail, type ToolItem } from './messages'
+import { applyEvent, buildItems, groupSteps, stackSteps, type Item, type Msg, type RunDetail, type StepStatus, type StepView, type ToolItem } from './messages'
 
 const msg = (id: number, run_id: number | null, role: 'user' | 'assistant', content: unknown[]): Msg =>
   ({ id, run_id, role, content: JSON.stringify(content) })
@@ -106,5 +106,20 @@ describe('a run that did not end well', () => {
     expect(buildItems(history, null, run('cancelled', null)).at(-1)).toEqual({ kind: 'ended', status: 'cancelled', reason: '' })
     expect(buildItems(history, null, run('done', null)).some(i => i.kind === 'ended')).toBe(false)
     expect(buildItems(asked, 1, run('failed', 'x')).some(i => i.kind === 'ended')).toBe(false)
+  })
+})
+
+describe('stackSteps', () => {
+  it('stacks the same step in a row, shows the worst state and the total time', () => {
+    const step = (seq: number, task: string, status: StepStatus = 'ok', ms?: number): StepView => ({ seq, task, status, attempts: 0, ms })
+    const out = stackSteps([step(1, 'sap.read_table', 'ok', 500), step(2, 'sap.read_table', 'error', 1000), step(3, 'sap.wait'), step(4, 'sap.read_table', 'running')])
+    expect(out.map(g => [g.task, g.steps.length, g.status, g.ms])).toEqual([['sap.read_table', 2, 'error', 1500], ['sap.wait', 1, 'ok', undefined], ['sap.read_table', 1, 'running', undefined]])
+  })
+
+  it('keeps what a step reads, from stored rows and from live events', () => {
+    expect(groupSteps([{ seq: 1, kind: 'task', attempt: 0, name: 'sap.read_table', status: 'ok', created_at: '', target: 'PAT03' }])[0].target).toBe('PAT03')
+    const items: Item[] = [{ kind: 'tool', id: 't', name: 'wf', input: {}, status: 'running', steps: [] }]
+    applyEvent(items, { type: 'tool_step', data: { seq: 1, task: 'sap.read_table', kind: 'task', status: 'running', target: 'PAT08' } })
+    expect((items[0] as ToolItem).steps[0].target).toBe('PAT08')
   })
 })

@@ -10,7 +10,7 @@ export interface CallDetail {
   output?: string | null
   analysis?: Analysis | null
   system: { label: string; sid: string; client: string } | null
-  steps: { seq: number; kind: string; attempt: number; name: string; status: string; created_at: string }[]
+  steps: { seq: number; kind: string; attempt: number; name: string; status: string; created_at: string; target?: string | null }[]
 }
 export interface RunDetail {
   run: { id: number; status: string; started_at: string; ended_at: string | null; resume_at: string | null; tokens_in: number; tokens_out: number; error: string | null }
@@ -18,7 +18,7 @@ export interface RunDetail {
 }
 
 export type StepStatus = 'running' | 'waiting' | 'ok' | 'error'
-export interface StepView { seq: number; task: string; status: StepStatus; attempts: number; at?: string; ms?: number }
+export interface StepView { seq: number; task: string; status: StepStatus; attempts: number; at?: string; ms?: number; target?: string }
 export type ToolStatus = 'running' | 'waiting' | 'ok' | 'error' | 'cancelled'
 export type ToolItem = {
   kind: 'tool'; id: string; callId?: number; name: string; input: any; output?: string; isError?: boolean
@@ -36,11 +36,29 @@ export function groupSteps(rows: CallDetail['steps']): StepView[] {
   const out: StepView[] = [], bySeq = new Map<number, StepView>()
   for (const r of rows) {
     let s = bySeq.get(r.seq)
-    if (!s) { s = { seq: r.seq, task: r.name, status: 'running', attempts: 0, at: r.created_at }; bySeq.set(r.seq, s); out.push(s) }
+    if (!s) { s = { seq: r.seq, task: r.name, status: 'running', attempts: 0, at: r.created_at, target: r.target ?? undefined }; bySeq.set(r.seq, s); out.push(s) }
     if (r.kind === 'poll') s.attempts += 1
     s.status = r.status === 'ok' ? 'ok' : r.status === 'error' ? 'error' : 'running'
   }
   for (let i = 0; i < out.length - 1; i++) if (!out[i].attempts) out[i].ms = ms(out[i].at, out[i + 1].at)
+  return out
+}
+
+export interface StepStack { seq: number; task: string; status: StepStatus; ms?: number; steps: StepView[] }
+
+/** The same step several times in a row is shown as one: it takes the worst state and the total time. */
+export function stackSteps(steps: StepView[]): StepStack[] {
+  const out: StepStack[] = []
+  for (const s of steps) {
+    const last = out[out.length - 1]
+    if (last?.task === s.task) last.steps.push(s)
+    else out.push({ seq: s.seq, task: s.task, status: 'ok', steps: [s] })
+  }
+  for (const g of out) {
+    g.status = (['error', 'waiting', 'running'] as const).find(x => g.steps.some(s => s.status === x)) ?? 'ok'
+    const timed = g.steps.filter(s => s.ms !== undefined)
+    g.ms = timed.length ? timed.reduce((sum, s) => sum + s.ms!, 0) : undefined
+  }
   return out
 }
 
@@ -109,7 +127,7 @@ export function applyEvent(items: Item[], ev: { type: string; data: any; ts?: st
     if (!s) {
       // a new step means the previous polled step finished waiting
       for (const p of t.steps) if (p.status === 'waiting') p.status = 'ok'
-      s = { seq: d.seq, task: d.task, status: 'running', attempts: 0, at: ev.ts }
+      s = { seq: d.seq, task: d.task, status: 'running', attempts: 0, at: ev.ts, target: d.target ?? undefined }
       t.steps.push(s)
     }
     if (d.kind === 'poll' && d.status === 'running') s.attempts += 1

@@ -237,7 +237,7 @@ async def run_info(run_id: int, request: Request, user: dict = Depends(current_u
     for c in calls:
         c["analysis"] = json.loads(c["analysis"]) if c["analysis"] else None
         c["steps"] = await svc.db.fetchall(
-            "SELECT seq,kind,attempt,name,status,created_at FROM tool_steps WHERE tool_call_id=? AND kind IN ('task','poll') ORDER BY seq,attempt",
+            "SELECT seq,kind,attempt,name,status,created_at,json_extract(input,'$.table') AS target FROM tool_steps WHERE tool_call_id=? AND kind IN ('task','poll') ORDER BY seq,attempt",
             (c["id"],))
         sys_ = await svc.systems.get(c["system_id"]) if c["system_id"] else None
         c["system"] = {"label": sys_["label"], "sid": sys_["sid"], "client": sys_["client"]} if sys_ else None

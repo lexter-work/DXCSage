@@ -3,7 +3,7 @@ Reads CVERS, PAT03, PAT08, SEOCLASS and TADIR through RFC_READ_TABLE."""
 from collections import Counter
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_serializer
 
 from sage.runtime.errors import WorkflowFailed
 from sage.sap.addon import CATEGORIES, COMPONENT_RE, DEP_FIELDS, DEP_TABLE, PATCH_TYPES, current_patch, dependents, normalize, risk, work_order
@@ -13,6 +13,7 @@ from sage.tasks.sap_read_table import ReadTable, ReadTableIn
 from sage.workflows.base import SystemInput, Workflow
 
 MAX_COMPONENTS = 10
+READ_BATCH = 100       # components in one WHERE clause
 
 
 class Classification(BaseModel):
@@ -47,6 +48,12 @@ class ComponentReport(BaseModel):
     reason: str
     work_order: str = ""
 
+    @model_serializer(mode="wrap")
+    def _slim(self, handler):
+        data = handler(self)
+        # nothing was read for this row (list mode, protected, not installed): empty fields would only cost model tokens
+        return data if self.objects_total is not None else {k: v for k, v in data.items() if v not in (None, "", [], {}, False)}
+
 
 class AddonOutput(BaseModel):
     system: str
@@ -69,17 +76,21 @@ def _verdict(patch: str, ok: bool) -> str:
 async def _patches(ctx, targets: list[str], installed: dict[str, str]) -> tuple[dict[str, str], set[str]]:
     """(current patch of each target, the patches SAINT allows to uninstall). Read in batches: a WHERE clause stays short."""
     patches, allowed = {}, set()
-    for i in range(0, len(targets), MAX_COMPONENTS):
-        batch = targets[i:i + MAX_COMPONENTS]
+    todo = [targets[i:i + READ_BATCH] for i in range(0, len(targets), READ_BATCH)]
+    while todo:
+        batch = todo.pop(0)
         p3 = await ctx.task(ReadTable, ReadTableIn(table="PAT03", fields=["COMPONENT", "COMP_REL", "PATCH", "TO_REL"],
                                                    where=f"STATUS <> 'N' AND ( {_any('PATCH_TYPE', PATCH_TYPES)} ) AND ( {_any('COMPONENT', batch)} )"))
+        if p3.truncated and len(batch) > 1:                 # cut at the row cap: a current patch could be missing
+            todo[:0] = [batch[:len(batch) // 2], batch[len(batch) // 2:]]
+            continue
         for c in batch:
             patches[c] = current_patch([r for r in p3.rows if r["COMPONENT"].strip().upper() == c], installed[c])
-        ps = sorted({patches[c] for c in batch if patches[c]})
-        if ps:
-            p8 = await ctx.task(ReadTable, ReadTableIn(table="PAT08", fields=["PATCH"],
-                                                       where=f"X_ATTRIB = 'DEINSTALL_ALLOWED' AND FLAG = ' ' AND ( {_any('PATCH', ps)} )"))
-            allowed |= {r["PATCH"].strip() for r in p8.rows}
+    ps = sorted({p for p in patches.values() if p})
+    for i in range(0, len(ps), READ_BATCH):
+        p8 = await ctx.task(ReadTable, ReadTableIn(table="PAT08", fields=["PATCH"],
+                                                   where=f"X_ATTRIB = 'DEINSTALL_ALLOWED' AND FLAG = ' ' AND ( {_any('PATCH', ps[i:i + READ_BATCH])} )"))
+        allowed |= {r["PATCH"].strip() for r in p8.rows}
     return patches, allowed
 
 

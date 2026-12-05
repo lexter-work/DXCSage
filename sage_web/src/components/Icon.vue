@@ -2,6 +2,7 @@
 // Drawn outline icons, one stroke weight (set in .i). Static strings only, so v-html is safe here.
 const P: Record<string, string> = {
   chat: '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/>',
+  agents: '<rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V4M9 13v1m6-1v1M9.5 17h5M1.5 13v3M22.5 13v3"/><circle cx="12" cy="3.5" r="1"/>',
   usage: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
   systems: '<rect x="3" y="4" width="18" height="7" rx="1"/><rect x="3" y="13" width="18" height="7" rx="1"/><path d="M7 7.5h.01M7 16.5h.01"/>',
   workflows: '<circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.5 6H15a3 3 0 0 1 0 6H9a3 3 0 0 0 0 6h6.5"/>',

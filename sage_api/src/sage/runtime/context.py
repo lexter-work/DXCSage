@@ -33,9 +33,9 @@ class WorkflowContext:
             "SELECT * FROM tool_steps WHERE tool_call_id=? AND seq=? AND kind=? AND attempt=?",
             (self.tool_call_id, seq, kind, attempt))
 
-    async def _event(self, name, seq, kind, status):
+    async def _event(self, name, seq, kind, status, target=None):
         if self._emit:
-            await self._emit("tool_step", {"workflow": self.workflow, "task": name, "seq": seq, "kind": kind, "status": status})
+            await self._emit("tool_step", {"workflow": self.workflow, "task": name, "seq": seq, "kind": kind, "status": status, "target": target})
 
     async def _exec(self, task_cls, data, seq, kind, attempt=0):
         row = await self._row(seq, kind, attempt)
@@ -47,20 +47,21 @@ class WorkflowContext:
                 (self.tool_call_id, seq, kind, attempt, task_cls.name, self.workflow, data.model_dump_json(), iso(self._clock())))
         else:
             step_id = row["id"]
-        await self._event(task_cls.name, seq, kind, "running")
+        target = getattr(data, "table", None)               # what the step reads, shown beside its name
+        await self._event(task_cls.name, seq, kind, "running", target)
         try:
             out = await task_cls().run(self.task_ctx, data)
         except Exception as e:
             await self._db.execute("UPDATE tool_steps SET status='error', error=? WHERE id=?", (str(e), step_id))
             await self._audit.write("tool.step", self.actor, self.run_id,
                                     {"workflow": self.workflow, "task": task_cls.name, "seq": seq, "status": "error", "error": str(e)})
-            await self._event(task_cls.name, seq, kind, "error")
+            await self._event(task_cls.name, seq, kind, "error", target)
             raise
         await self._db.execute("UPDATE tool_steps SET status='ok', output=? WHERE id=?", (out.model_dump_json(), step_id))
         await self._audit.write("tool.step", self.actor, self.run_id,
                                 {"workflow": self.workflow, "task": task_cls.name, "seq": seq, "status": "ok",
                                  "input": json.loads(data.model_dump_json()), "output": json.loads(out.model_dump_json())})
-        await self._event(task_cls.name, seq, kind, "ok")
+        await self._event(task_cls.name, seq, kind, "ok", target)
         return out
 
     async def task(self, task_cls, data):

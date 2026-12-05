@@ -2,7 +2,7 @@ import pytest
 
 from sage.runtime.errors import WorkflowFailed
 from sage.sap.addon import current_patch, normalize, risk
-from sage.workflows.sap_addon_uninstall_guide import AddonInput, Classification, SapAddonUninstallGuide
+from sage.workflows.sap_addon_uninstall_guide import AddonInput, Classification, SapAddonUninstallGuide, _patches
 from tests.test_readiness import Clock, make_ctx
 
 
@@ -112,3 +112,27 @@ async def test_no_component_lists_the_installed_addons(db, audit, rfc, settings_
     g = by["GBX01HR5"]
     assert (g.current_patch, g.objects_total, g.custom_objects, g.risk, g.work_order) == ("P1", None, None, "", "")
     assert "up to 10" in out.next_step and "CLASSIFICATION" not in out.next_step and "not checked" in out.note
+
+
+async def test_list_mode_reads_once_and_splits_only_when_a_read_is_cut(db, audit, rfc, settings_store, fake_rfc, tmp_path):
+    world(fake_rfc)
+    fake_rfc.tables["CVERS"] += [{"COMPONENT": f"ADD{i:02}", "RELEASE": "100"} for i in range(40)]
+    out = await run(db, audit, rfc, settings_store, tmp_path, [])
+    steps = await db.fetchall("SELECT json_extract(input,'$.table') AS t FROM tool_steps WHERE kind='task' ORDER BY seq")
+    assert [s["t"] for s in steps] == ["CVERS", "PAT03", "PAT08"] and len(out.components) == 42
+    slim = out.model_dump(mode="json")["components"][0]
+    assert set(slim) == {"component", "category", "release", "current_patch", "reason"}          # nothing empty goes to the model
+
+
+async def test_a_cut_patch_read_is_split(db, audit, rfc, settings_store, fake_rfc, tmp_path):
+    world(fake_rfc)
+    ctx = await make_ctx(db, audit, rfc, settings_store, tmp_path, Clock())
+    seen = []
+
+    async def task(cls, data):
+        seen.append((data.table, data.where.count("COMPONENT = ")))
+        cut = data.table == "PAT03" and data.where.count("COMPONENT = ") > 1
+        return cls.Output(rows=[], truncated=cut)
+    ctx.task = task
+    patches, _ = await _patches(ctx, ["A", "B", "C"], {"A": "1", "B": "1", "C": "1"})
+    assert set(patches) == {"A", "B", "C"} and [n for t, n in seen] == [3, 1, 2, 1, 1]
