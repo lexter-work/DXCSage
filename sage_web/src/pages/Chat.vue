@@ -18,6 +18,9 @@ const chatModel = ref<{ provider: string; model: string | null; ready: boolean }
 const text = ref(''), activeRun = ref<number | null>(null), resumeAt = ref<string | null>(null)
 const commands = ref<Command[]>(BUILTIN_COMMANDS), messageInput = ref<HTMLTextAreaElement | null>(null), sending = ref(false)
 const commandIndex = ref(0), suggestionsDismissed = ref(false)
+// declared here: the watchers below run during setup and read the attached files
+const pending = ref<any[]>([])
+const attached = computed(() => pending.value.filter(f => f.chatId === current.value?.id))
 const caret = ref(0), sap = ref<LookupResult | null>(null)
 const trackCaret = () => { caret.value = messageInput.value?.selectionStart ?? text.value.length }
 const offer = computed(() => suggest(text.value.slice(0, caret.value), commands.value,
@@ -149,8 +152,7 @@ async function newChat() {
   } catch (e) { toast(e) } finally { creatingChat.value = false }
 }
 // Excel change requests: attach a file (or just describe the changes in the message), and download a template.
-const pending = ref<any[]>([]), fileInput = ref<HTMLInputElement | null>(null), uploading = ref(false)
-const attached = computed(() => pending.value.filter(f => f.chatId === current.value?.id))
+const fileInput = ref<HTMLInputElement | null>(null), uploading = ref(false)
 const templates = [['user_roles', 'User roles (assign or unassign)'], ['role_auth', 'Role authorizations'], ['tcode_removal', 'Remove transaction codes']]
 async function onFiles(e: Event) {
   const input = e.target as HTMLInputElement
