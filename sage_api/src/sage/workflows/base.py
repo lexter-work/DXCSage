@@ -49,6 +49,11 @@ class Workflow(ABC):
     result_states: ClassVar[tuple[str, ...]] = ()      # states of the result an email rule may react to (see result_state)
 
     @classmethod
+    def analysis_due(cls, output) -> bool:
+        """False when the result is only a step: a second call in the same run brings the one worth analyzing."""
+        return True
+
+    @classmethod
     def result_state(cls, output) -> str | None:
         """The state the result is in (one of result_states), or None. Lets a status workflow send mail on ERROR and so on."""
         return None

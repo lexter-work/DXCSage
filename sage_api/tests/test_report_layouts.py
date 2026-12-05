@@ -122,7 +122,7 @@ def test_status_and_report_layouts(caplog):
 def test_addon_layout_has_a_work_order_sheet_per_component(caplog):
     wb, s = make("sap_addon_uninstall_guide", caplog)
     assert facts(s)["Uninstallable"] == 1 and facts(s)["High risk"] == "GBX" and "Work order GBX" in wb.sheetnames and "Work order SAP_BASIS" not in wb.sheetnames
-    assert s["Work order GBX"][1:] == [["LINE 1"], ["LINE 2"]] and s["Components"][1][11] == "SAP core or technical base" and s["Objects by type"][1] == ["GBX", "PROG", 1]
+    assert s["Work order GBX"][1:] == [["LINE 1"], ["LINE 2"]] and s["Components"][1][9] == "SAP core or technical base" and s["Objects by type"][1] == ["GBX", "PROG", 1]
 
 
 def test_policy_record_and_failed_calls(caplog):

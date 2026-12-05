@@ -577,3 +577,13 @@ tbody tr.click:focus-visible td{background:var(--sunken)}
 .stack ol li.err .t,.stack ol li.err .r{color:var(--red)}
 .convhead .download{margin-left:auto}
 .msgs .a>.btn{margin-top:4px}
+.md{overflow-wrap:anywhere;min-width:0}
+.md>:first-child{margin-top:0}
+.md>:last-child{margin-bottom:0}
+.md p,.md ul,.md ol,.md pre,.md table,.md blockquote{margin:0 0 8px}
+.md h1,.md h2,.md h3,.md h4{margin:12px 0 6px;font-size:15px;font-weight:600}
+.md ul,.md ol{padding-left:22px}
+.md table{display:block;overflow-x:auto;border-collapse:collapse;font-size:13px}
+.md th,.md td{border:1px solid var(--line);padding:6px 10px;text-align:left;vertical-align:top}
+.md pre{overflow:auto;padding:10px;border:1px solid var(--line);font-size:12px}
+.md code{font-family:var(--mono);font-size:.92em}

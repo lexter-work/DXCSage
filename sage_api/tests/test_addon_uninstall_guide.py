@@ -2,7 +2,7 @@ import pytest
 
 from sage.runtime.errors import WorkflowFailed
 from sage.sap.addon import current_patch, normalize, risk
-from sage.workflows.sap_addon_uninstall_guide import AddonInput, Classification, SapAddonUninstallGuide, _patches
+from sage.workflows.sap_addon_uninstall_guide import AddonInput, AddonOutput, Classification, SapAddonUninstallGuide, _patches
 from tests.test_readiness import Clock, make_ctx
 
 
@@ -18,7 +18,8 @@ def test_helpers():
 
 def world(fake):
     L = {"CVERS": {"COMPONENT": 30, "RELEASE": 10}, "PAT03": {"COMPONENT": 30, "COMP_REL": 10, "PATCH": 20, "TO_REL": 10, "STATUS": 1, "PATCH_TYPE": 3},
-         "PAT08": {"PATCH": 20, "X_ATTRIB": 30, "FLAG": 1}, "SEOCLASS": {"CLSNAME": 30}, "TADIR": {"OBJECT": 4, "OBJ_NAME": 40, "DEVCLASS": 30}}
+         "PAT08": {"PATCH": 20, "X_ATTRIB": 30, "FLAG": 1}, "SEOCLASS": {"CLSNAME": 30}, "TADIR": {"OBJECT": 4, "OBJ_NAME": 40, "DEVCLASS": 30},
+         "TDEVC": {"DEVCLASS": 30, "DLVUNIT": 30}}
     fake.lengths.update(L)
     fake.tables["CVERS"] = [{"COMPONENT": c, "RELEASE": r} for c, r in (("SAP_BASIS", "758"), ("GBX01HR5", "100"), ("PERSONAS", "300"), ("HOME", "DEV"))]
     fake.tables["PAT03"] = [{"COMPONENT": "GBX01HR5", "COMP_REL": "100", "PATCH": "P1", "TO_REL": "100", "STATUS": "I", "PATCH_TYPE": "AOI"},
@@ -26,6 +27,7 @@ def world(fake):
                             {"COMPONENT": "PERSONAS", "COMP_REL": "300", "PATCH": "OLD", "TO_REL": "300", "STATUS": "N", "PATCH_TYPE": "AOI"}]
     fake.tables["PAT08"] = [{"PATCH": "P1", "X_ATTRIB": "DEINSTALL_ALLOWED", "FLAG": ""}]
     fake.tables["SEOCLASS"] = [{"CLSNAME": "CL_GBX01HR5_DEINSTALL_PLUGIN"}]
+    fake.tables["TDEVC"] = [{"DEVCLASS": p, "DLVUNIT": "GBX01HR5"} for p in ("GBX01HR5", "GBX01HR5_X")]
     fake.tables["TADIR"] = ([{"OBJECT": "DEVC", "OBJ_NAME": "GBX01HR5", "DEVCLASS": "GBX01HR5"}]
                             + [{"OBJECT": "TABL", "OBJ_NAME": f"ZT{i}", "DEVCLASS": "GBX01HR5"} for i in range(12)]
                             + [{"OBJECT": "PROG", "OBJ_NAME": "STD", "DEVCLASS": "GBX01HR5_X"}])
@@ -56,26 +58,27 @@ async def test_bad_input_refused(db, audit, rfc, settings_store, fake_rfc, tmp_p
             await run(db, audit, rfc, settings_store, tmp_path, bad)
 
 
-def deps(fake):
-    fake.lengths["CVERS_REF"] = {"COMPONENT": 30, "RELEASE": 10, "EXT_COMPONENT": 30, "EXT_RELEASE": 10}
-    fake.tables["CVERS_REF"] = [{"COMPONENT": "PERSONAS", "RELEASE": "300", "EXT_COMPONENT": "GBX01HR5", "EXT_RELEASE": "100"},
-                                {"COMPONENT": "GBX01HR5", "RELEASE": "100", "EXT_COMPONENT": "SAP_BASIS", "EXT_RELEASE": "750"},
-                                {"COMPONENT": "NOTINSTALLED", "RELEASE": "1", "EXT_COMPONENT": "GBX01HR5", "EXT_RELEASE": "100"}]
-
-
-async def test_dependencies_raise_risk_and_are_in_the_work_order(db, audit, rfc, settings_store, fake_rfc, tmp_path):
+async def test_objects_come_from_the_packages_of_the_component(db, audit, rfc, settings_store, fake_rfc, tmp_path):
     world(fake_rfc)
-    deps(fake_rfc)
+    fake_rfc.tables["TDEVC"] = [{"DEVCLASS": f"/NS/P{i:02}", "DLVUNIT": "GBX01HR5"} for i in range(60)]       # names unlike the component, more than one batch
+    fake_rfc.tables["TADIR"] = [{"OBJECT": "TABL", "OBJ_NAME": f"/NS/T{i}", "DEVCLASS": f"/NS/P{i:02}"} for i in (0, 59)]
     g = (await run(db, audit, rfc, settings_store, tmp_path, ["GBX01HR5"])).components[0]
-    assert g.dependencies_checked and g.required_by == ["PERSONAS"] and g.requires == ["SAP_BASIS"] and g.risk == "HIGH"
-    assert "PERSONAS" in g.work_order and "must be removed or kept compatible first" in g.work_order
+    assert (g.packages, g.objects_total, g.custom_objects, g.risk) == (60, 2, 0, "LOW")
 
 
-async def test_unreadable_dependency_table_is_reported_not_fatal(db, audit, rfc, settings_store, fake_rfc, tmp_path):
-    world(fake_rfc)                                                   # no CVERS_REF in the fake: the read fails
-    out = await run(db, audit, rfc, settings_store, tmp_path, ["GBX01HR5"])
+async def test_nothing_found_is_unknown_risk_not_low(db, audit, rfc, settings_store, fake_rfc, tmp_path):
+    world(fake_rfc)
+    out = await run(db, audit, rfc, settings_store, tmp_path, ["PERSONAS"])           # no package in TDEVC
     g = out.components[0]
-    assert not g.dependencies_checked and g.risk == "MEDIUM" and "could NOT be read" in g.work_order and "could not be read" in out.note
+    assert (g.packages, g.objects_total, g.risk) == (0, 0, "UNKNOWN") and "TDEVC" in g.risk_factors[0]
+    assert "NOT checked by Sage" in g.work_order and "Dependencies are not checked" in out.note
+    assert "CVERS_REF" not in [c[1].get("QUERY_TABLE") for c in fake_rfc.calls]
+
+
+def test_analysis_waits_for_the_classification():
+    out = lambda step: AddonOutput(system="TS3", components=[], note="", next_step=step)
+    assert not SapAddonUninstallGuide.analysis_due(out("CLASSIFICATION NEEDED for: A."))
+    assert SapAddonUninstallGuide.analysis_due(out("")) and SapAddonUninstallGuide.analysis_due(out("Tell the user"))
 
 
 async def test_the_model_is_asked_to_classify(db, audit, rfc, settings_store, fake_rfc, tmp_path):
@@ -95,8 +98,9 @@ async def test_a_classification_is_shown_and_only_raises_the_risk(db, audit, rfc
 
 
 def test_category_changes_risk_but_never_lowers_it():
-    assert risk(0, [], "sap_core")[0] == "HIGH" and risk(0, [], "industry_solution")[0] == "MEDIUM" and risk(0, [], "partner_or_customer")[0] == "LOW"
-    assert risk(60, [], "sap_optional")[0] == "HIGH" and risk(11, [], "unknown")[0] == "MEDIUM"
+    assert risk(0, "sap_core")[0] == "HIGH" and risk(0, "industry_solution")[0] == "MEDIUM" and risk(0, "partner_or_customer")[0] == "LOW"
+    assert risk(60, "sap_optional")[0] == "HIGH" and risk(11, "unknown")[0] == "MEDIUM"
+    assert risk(0, "partner_or_customer", objects=0)[0] == "UNKNOWN" and risk(0, "industry_solution", objects=0)[0] == "MEDIUM"
 
 
 async def test_no_component_lists_the_installed_addons(db, audit, rfc, settings_store, fake_rfc, tmp_path):

@@ -277,16 +277,16 @@ def addon(r: Report):
         if count[k]:
             r.fact(CATEGORY[k], count[k], "good" if k == "uninstallable" else "bad" if k == "not_uninstallable" else None)
     high = [c["component"] for c in comps if c.get("risk") == "HIGH"]
-    r.fact("High risk", _join(high) or "none", "bad" if high else "good")
+    if not o.get("listed_only"):                       # a list checks no risk
+        r.fact("High risk", _join(high) or "none", "bad" if high else "good")
     r.bullets("Next step", [o["next_step"]] if o.get("next_step") else [], "warn", view=False)      # written for the model
     r.bullets("Note", [o["note"]] if o.get("note") else [])
-    r.table("Components", ["Component", "Result", "Release", "Current patch", "Deinstall class", "Risk", "Repository objects", "Custom objects", "Required by", "Requires",
-                           "Dependencies read", "AI category (judgment)", "Confidence", "AI reason", "Why"],
+    r.table("Components", ["Component", "Result", "Release", "Current patch", "Deinstall class", "Risk", "Packages", "Repository objects", "Custom objects", "AI category (judgment)", "Confidence", "AI reason", "Why"],
             [[c["component"], CATEGORY.get(c["category"], c["category"]).upper(), c.get("release", ""), c.get("current_patch", ""), c.get("deinstall_plugin", ""), c.get("risk", ""),
-              c.get("objects_total"), c.get("custom_objects"), _join(c.get("required_by")), _join(c.get("requires")), "" if o.get("listed_only") else yes_no(c.get("dependencies_checked")),
+              c.get("packages"), c.get("objects_total"), c.get("custom_objects"),
               AI_CATEGORY.get((c.get("classification") or {}).get("category"), ""), (c.get("classification") or {}).get("confidence", ""), (c.get("classification") or {}).get("reason", ""),
               c.get("reason", "")] for c in comps],
-            [16, 20, 10, 14, 30, 9, 12, 10, 24, 24, 12, 30, 11, 50, 60], tone=("Result", "Risk"))
+            [16, 20, 10, 14, 30, 9, 10, 12, 10, 30, 11, 50, 60], tone=("Result", "Risk"))
     r.table("Risk factors", ["Component", "Risk", "Factor"], [[c["component"], c.get("risk", ""), f] for c in comps for f in c.get("risk_factors") or []], [16, 9, 110],
             tone=("Risk",), empty="No risk factors.")
     r.table("Objects by type", ["Component", "Object type", "Count"], [[c["component"], t, n] for c in comps for t, n in sorted((c.get("objects_by_type") or {}).items())], [16, 14, 10],

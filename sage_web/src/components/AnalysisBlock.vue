@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { copyText } from '../clipboard'
 import type { Analysis } from '../messages'
+import Markdown from './Markdown.vue'
 
 defineProps<{ analysis: Analysis }>()
 const when = (iso: string) => new Date(iso).toLocaleString([], { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false })
@@ -14,7 +15,7 @@ const when = (iso: string) => new Date(iso).toLocaleString([], { day: '2-digit',
     <template v-else>
       <p v-if="analysis.status === 'unchanged'" class="help">{{ analysis.since ? `Unchanged since ${when(analysis.since)}` : 'Unchanged' }}</p>
       <p v-else class="help">Done</p>
-      <div class="text">{{ analysis.text }}</div>
+      <Markdown :text="analysis.text" />
       <p class="help">AI-generated. Verify before you act on it.</p>
       <button type="button" class="btn sm copy" @click="copyText(analysis.text, 'Analysis')">Copy analysis</button>
     </template>
@@ -25,5 +26,4 @@ const when = (iso: string) => new Date(iso).toLocaleString([], { day: '2-digit',
 header { display:flex; flex-wrap:wrap; gap:8px; align-items:baseline }
 p { margin:0 }
 .copy { justify-self:start }
-.text { white-space:pre-wrap; overflow-wrap:anywhere }
 </style>

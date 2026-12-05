@@ -1,19 +1,19 @@
 """Facts and a Basis work order for removing add-ons from a SAP system. Read-only: nothing on SAP changes.
-Reads CVERS, PAT03, PAT08, SEOCLASS and TADIR through RFC_READ_TABLE."""
+Reads CVERS, PAT03, PAT08, SEOCLASS, TDEVC and TADIR through RFC_READ_TABLE."""
 from collections import Counter
 from typing import Literal
 
 from pydantic import BaseModel, Field, model_serializer
 
 from sage.runtime.errors import WorkflowFailed
-from sage.sap.addon import CATEGORIES, COMPONENT_RE, DEP_FIELDS, DEP_TABLE, PATCH_TYPES, current_patch, dependents, normalize, risk, work_order
-from sage.sap.rfc import RfcError
+from sage.sap.addon import CATEGORIES, COMPONENT_RE, PACKAGE_RE, PATCH_TYPES, current_patch, normalize, risk, work_order
 from sage.sap.requirements import TableReadable
 from sage.tasks.sap_read_table import ReadTable, ReadTableIn
 from sage.workflows.base import SystemInput, Workflow
 
 MAX_COMPONENTS = 10
 READ_BATCH = 100       # components in one WHERE clause
+PACKAGE_BATCH = 50     # packages in one WHERE clause
 
 
 class Classification(BaseModel):
@@ -34,13 +34,11 @@ class ComponentReport(BaseModel):
     release: str = ""
     current_patch: str = ""
     deinstall_plugin: str = ""
+    packages: int | None = None      # packages TDEVC assigns to the component
     objects_total: int | None = None  # None = not read (list mode)
     objects_by_type: dict[str, int] = {}
     custom_objects: int | None = None
     custom_sample: list[str] = []
-    required_by: list[str] = []         # installed components that require this one
-    requires: list[str] = []
-    dependencies_checked: bool = False
     classification: Classification | None = None
     objects_truncated: bool = False
     risk: str = ""
@@ -107,13 +105,17 @@ class SapAddonUninstallGuide(Workflow):
     description = ("Without components: list the installed add-ons of a registered SAP system and whether SAINT allows to uninstall each. "
                    "For up to 10 named software components (add-ons), report whether SAINT allows the "
                    "uninstall (PAT08), the deinstallation plugin class, how many repository objects and custom objects the "
-                   "component's packages hold, which installed components require it, and a risk level, and write a Basis work order "
+                   "component's packages hold, and a risk level, and write a Basis work order. Dependencies between components are not checked "
                    "(Maintenance Planner + /SAINT). Read-only: nothing is uninstalled. With components, the first call asks you to classify each installed "
                    "component from the evidence; call it again with `classifications` to put your judgment into the risk and the work order.")
     schedulable = True
     Input, Output = AddonInput, AddonOutput
     tasks = (ReadTable,)
-    extra_requirements = tuple(TableReadable(t, guide=f"Allow reading {t} for the RFC user.") for t in ("CVERS", "PAT03", "PAT08", "SEOCLASS", "TADIR"))
+    extra_requirements = tuple(TableReadable(t, guide=f"Allow reading {t} for the RFC user.") for t in ("CVERS", "PAT03", "PAT08", "SEOCLASS", "TDEVC", "TADIR"))
+
+    @classmethod
+    def analysis_due(cls, out) -> bool:
+        return not out.next_step.startswith("CLASSIFICATION NEEDED")      # the classified second call gets the analysis
 
     async def _list(self, ctx, installed: dict[str, str], prot: set[str]) -> AddonOutput:
         names = sorted(c for c in installed if c not in prot and COMPONENT_RE.fullmatch(c))      # the names go into a WHERE clause
@@ -126,6 +128,14 @@ class SapAddonUninstallGuide(Workflow):
                                       "then call this workflow again with those `components`."),
                            note=(f"List of installed components only; {len(installed.keys() & prot)} protected core component(s) are left out. "
                                  "Objects, dependencies, risk and work orders are not checked."))
+
+    async def _objects(self, ctx, packages: list[str]) -> tuple[list[tuple[str, str]], bool]:
+        objs, truncated = [], False
+        for i in range(0, len(packages), PACKAGE_BATCH):
+            td = await ctx.task(ReadTable, ReadTableIn(table="TADIR", fields=["OBJECT", "OBJ_NAME"], where=_any("DEVCLASS", packages[i:i + PACKAGE_BATCH])))
+            objs += [(r["OBJECT"].strip(), r["OBJ_NAME"].strip()) for r in td.rows if r["OBJ_NAME"].strip() and r["OBJECT"].strip() != "DEVC"]
+            truncated = truncated or td.truncated
+        return objs, truncated
 
     async def run(self, ctx, data: AddonInput) -> AddonOutput:
         try:
@@ -146,16 +156,18 @@ class SapAddonUninstallGuide(Workflow):
         targets = [c for c in wanted if c in installed and c not in prot]
 
         patches, allowed = await _patches(ctx, targets, installed)
-        plugins, deps, checked = set(), [], False
+        plugins, packages, cut_packages = set(), {c: [] for c in targets}, False
         if targets:
             names = [f"CL_{c}_DEINSTALL_PLUGIN" for c in targets]
             sc = await ctx.task(ReadTable, ReadTableIn(table="SEOCLASS", fields=["CLSNAME"], where=_any("CLSNAME", names)))
             plugins = {r["CLSNAME"].strip() for r in sc.rows}
-            try:                                    # the table and its fields are not verified on a system: a failure only means no dependency facts
-                dr = await ctx.task(ReadTable, ReadTableIn(table=DEP_TABLE, fields=DEP_FIELDS, where=f"( {_any('EXT_COMPONENT', targets)} ) OR ( {_any('COMPONENT', targets)} )"))
-                deps, checked = dr.rows, not dr.truncated
-            except RfcError:
-                pass
+            # TDEVC says which packages belong to a software component: their names need not look like it
+            tp = await ctx.task(ReadTable, ReadTableIn(table="TDEVC", fields=["DEVCLASS", "DLVUNIT"], where=_any("DLVUNIT", targets)))
+            cut_packages = tp.truncated
+            for r in tp.rows:
+                owner, package = r["DLVUNIT"].strip().upper(), r["DEVCLASS"].strip()
+                if owner in packages and PACKAGE_RE.fullmatch(package):      # the names go into a WHERE clause
+                    packages[owner].append(package)
         given = {c.component.strip().upper(): c for c in data.classifications}
 
         sid = ctx.task_ctx.system_label
@@ -168,30 +180,30 @@ class SapAddonUninstallGuide(Workflow):
                 out.append(ComponentReport(component=c, category="protected", release=installed[c],
                                            reason="Protected core component (setting addon.protected_components). It cannot be uninstalled."))
                 continue
-            td = await ctx.task(ReadTable, ReadTableIn(table="TADIR", fields=["OBJECT", "OBJ_NAME"], where=f"DEVCLASS LIKE '{c}%'"))
-            objs = [(r["OBJECT"].strip(), r["OBJ_NAME"].strip()) for r in td.rows if r["OBJ_NAME"].strip() and r["OBJECT"].strip() != "DEVC"]
+            objs, truncated = await self._objects(ctx, sorted(packages[c]))
+            truncated = truncated or cut_packages
             custom = [f"{o}:{n}" for o, n in objs if n.upper().startswith(("Z", "Y"))]
-            by, needs = dependents(deps, c, installed) if checked else ([], [])
             cls = given.get(c)
-            level, factors = risk(len(custom), by, cls.category if cls else "")
+            level, factors = risk(len(custom), cls.category if cls else "", len(objs))
+            if not packages[c]:
+                factors[0] = "TDEVC assigns no package to this component, so no objects could be counted"
             ok = bool(patches[c]) and patches[c] in allowed
             reason = _verdict(patches[c], ok)
-            if td.truncated:
+            if truncated:
                 factors.append("The object list was cut at the row cap, so the counts are a minimum.")
             out.append(ComponentReport(
                 component=c, category=_category(patches[c], ok), release=installed[c], current_patch=patches[c],
                 deinstall_plugin=f"CL_{c}_DEINSTALL_PLUGIN" if f"CL_{c}_DEINSTALL_PLUGIN" in plugins else "",
-                objects_total=len(objs), objects_by_type=dict(Counter(o for o, _ in objs)), custom_objects=len(custom),
-                custom_sample=custom[:20], objects_truncated=td.truncated, risk=level, risk_factors=factors, reason=reason,
-                required_by=by, requires=needs, dependencies_checked=checked, classification=cls,
-                work_order=work_order(c, sid, installed[c], patches[c], ok, level, factors, len(custom), checked, by, needs,
+                packages=len(packages[c]), objects_total=len(objs), objects_by_type=dict(Counter(o for o, _ in objs)), custom_objects=len(custom),
+                custom_sample=custom[:20], objects_truncated=truncated, risk=level, risk_factors=factors, reason=reason,
+                classification=cls,
+                work_order=work_order(c, sid, installed[c], patches[c], ok, level, factors, len(custom),
                                       cls.category if cls else "", cls.reason if cls else "")))
         open_ = [r.component for r in out if r.category in ("uninstallable", "not_uninstallable", "no_patch") and r.classification is None]
         step = ("CLASSIFICATION NEEDED for: " + ", ".join(open_) + ". From the evidence in `components` (component name, release, object types, custom object sample, "
-                "installed components that require it) judge for each one a category: " + "; ".join(f"{k} = {v}" for k, v in CATEGORIES.items()) +
+                "packages) judge for each one a category: " + "; ".join(f"{k} = {v}" for k, v in CATEGORIES.items()) +
                 ". Give a confidence (high, medium, low) and a reason of one sentence. If the evidence is not enough, use unknown. Then call this workflow again with the "
                 "same components and a `classifications` list. Say clearly to the user that the category is your judgment, not a fact from the system.") if open_ else ""
         return AddonOutput(system=sid, components=out, next_step=step, note=(
-            ("Dependencies come from " + DEP_TABLE + " and are a help, not the final answer: Maintenance Planner calculates them." if checked else
-             "Dependencies could not be read from this system (" + DEP_TABLE + " is not readable, or its fields differ), so check them in Maintenance Planner. ") +
-            " A category is the model's judgment and can only raise the risk. Open transports are not checked. A custom object count looks at packages that start with the component name."))
+            "Dependencies are not checked by Sage: check them in Maintenance Planner. A category is the model's judgment and can only raise the risk. "
+            "Open transports are not checked. Objects are counted in the packages TDEVC assigns to the component."))

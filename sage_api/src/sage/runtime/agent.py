@@ -556,7 +556,7 @@ class AgentService:
         except Exception:  # noqa: BLE001
             log.exception("workflow %s crashed", name)
             status, output = "error", "Internal error while running the workflow."
-        if status == "ok":
+        if status == "ok" and (scheduled or cls.analysis_due(out)):     # a scheduled run has no second call
             try:
                 record = await analyze(db=self._db, profiles=self._profiles, ctx=ctx, cls=cls, name=name,
                                        call_id=call_id, scheduled=scheduled, data=data, out=out, output=output, at=iso(self._clock()))

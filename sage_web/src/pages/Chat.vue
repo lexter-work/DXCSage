@@ -15,6 +15,7 @@ import { starters, type Starter } from '../starters'
 import { thinkingPhrases } from '../thinking'
 import ThinkingLine from '../components/ThinkingLine.vue'
 import ResultTables from '../components/ResultTables.vue'
+import Markdown from '../components/Markdown.vue'
 import { copyText } from '../clipboard'
 
 const PROVIDER_NAMES: Record<string, string> = { anthropic: 'Claude', openai: 'GPT', bedrock: 'Claude (Bedrock)' }
@@ -442,7 +443,7 @@ onBeforeUnmount(() => { closeStream(); clearInterval(tick); window.removeEventLi
         <template v-for="(it, i) in visibleItems" :key="i + (showEarlier ? 0 : boundary?.index ?? 0)">
           <div v-if="it.kind === 'user'" class="request"><div class="u">{{ it.text }}</div>
             <button type="button" class="btn sm ghost" :disabled="!!activeRun || sending" aria-label="Retry this request" @click="retryItem(it)">Retry</button></div>
-          <div v-else-if="it.kind === 'assistant'" class="a"><div class="by"><span class="mk"><i /></span>Sage</div><p>{{ it.text }}</p>
+          <div v-else-if="it.kind === 'assistant'" class="a"><div class="by"><span class="mk"><i /></span>Sage</div><Markdown :text="it.text" />
             <button type="button" class="btn sm" aria-label="Copy this response" @click="copyText(it.text, 'Response')">Copy</button></div>
           <div v-else-if="it.kind === 'ended'" class="callout ended" :class="{ failed: it.status === 'failed' }" role="status">
             <div><b>{{ it.status === 'failed' ? 'This request failed' : 'This request was stopped' }}</b><p v-if="it.reason">{{ it.reason }}</p></div>
