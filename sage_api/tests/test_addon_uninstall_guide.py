@@ -67,7 +67,7 @@ async def test_objects_come_from_the_packages_of_the_component(db, audit, rfc, s
     fake_rfc.tables["TDEVC"] = [{"DEVCLASS": f"/NS/P{i:02}", "DLVUNIT": "GBX01HR5"} for i in range(60)]       # names unlike the component, more than one batch
     fake_rfc.tables["TADIR"] = [tadir("TABL", f"/NS/T{i}", f"/NS/P{i:02}") for i in (0, 59)]
     g = (await run(db, audit, rfc, settings_store, tmp_path, ["GBX01HR5"])).components[0]
-    assert (g.packages, g.objects_total, g.custom_objects, g.risk) == (60, 2, 0, "LOW")
+    assert (g.packages, g.objects_total, g.custom_objects, g.risk) == (60, 2, 0, "UNKNOWN")     # the checks cannot read their tables here
 
 
 async def test_nothing_found_is_unknown_risk_not_low(db, audit, rfc, settings_store, fake_rfc, tmp_path):
@@ -180,7 +180,7 @@ async def test_custom_objects_of_a_package_too_big_to_list_are_still_all_found(d
     fake_rfc.tables["TADIR"] = ([tadir("TABL", f"STD{i}", "GBX01HR5", "SAP") for i in range(30)]
                                 + [tadir("CLAS", "ZCL_LAST", "GBX01HR5"), tadir("SICF", "ymine", "GBX01HR5")])
     g = (await run(db, audit, rfc, settings_store, tmp_path, ["GBX01HR5"])).components[0]
-    assert (g.objects_total, g.objects_truncated, g.custom_objects, g.risk) == (20, True, 2, "LOW")
+    assert (g.objects_total, g.objects_truncated, g.custom_objects, g.risk) == (20, True, 2, "UNKNOWN")
     assert any("Custom objects were read separately and are complete" in f for f in g.risk_factors)
 
 

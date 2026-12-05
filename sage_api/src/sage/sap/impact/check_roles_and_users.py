@@ -184,7 +184,8 @@ async def run(ctx, components: tuple[Component, ...]) -> dict[str, Impact]:
         if roles:
             impacts[component.name] = Impact(
                 status="found", total=len(roles), rows=[[role, counts[role]] for role in sorted(roles)],
-                summary=f"{len(roles)} matching role(s).", truncated=bool(reasons), reason=" ".join(reasons),
+                summary=f"{len(roles)} matching role(s), {sum(1 for role in roles if counts[role])} with users.",
+                truncated=bool(reasons), reason=" ".join(reasons), high=any(counts[role] for role in roles),
             )
         elif reasons:
             impacts[component.name] = Impact(status="not_checked", truncated=True, reason=" ".join(reasons))

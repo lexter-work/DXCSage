@@ -25,6 +25,7 @@ class Impact(BaseModel):
     rows: list[list[str | int | float | bool | None]] = Field(default_factory=list)
     truncated: bool = False
     reason: str = ""
+    high: bool = False        # set by a check whose weight depends on the finding, when this one alone makes the risk high
 
     @model_validator(mode="after")
     def limit_rows(self):

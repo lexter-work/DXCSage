@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field, ValidationError, model_serializer
 
 from sage.runtime.errors import WorkflowFailed
 from sage.sap.addon import CATEGORIES, COMPONENT_RE, HASH_NAMED, PACKAGE_RE, PATCH_TYPES, current_patch, is_custom, normalize, risk
-from sage.sap.impact import ProbeImpactTable, discover_checks, run_checks, verdict
+from sage.sap.impact import ProbeImpactTable, discover_checks, run_checks, verdict, weigh
 from sage.sap.impact.base import CheckResult, Component, any_value, read_all
 from sage.sap.requirements import TableReadable
 from sage.tasks.addon_categories import KEY as CATEGORIES_KEY, SaveAddonCategories, SaveIn
@@ -223,7 +223,7 @@ class SapAddonUninstallGuide(Workflow):
 
         sid = ctx.task_ctx.system_label
         out = []
-        impact_inputs = []
+        impact_inputs, counted = [], {}
         for c in wanted:
             if c not in installed:
                 out.append(ComponentReport(component=c, category="not_installed", reason="Not in CVERS (not installed, or only a local DEV registration)."))
@@ -238,19 +238,14 @@ class SapAddonUninstallGuide(Workflow):
             truncated, partial = truncated or unlisted, not complete or unlisted
             impact_inputs.append(Component(c, tuple(sorted(objs)), tuple(component_packages), not truncated))
             cls = given.get(c)
-            level, factors = risk(len(custom), cls.category if cls else "", len(objs), partial)
-            if not packages[c]:
-                factors[0] = "TDEVC assigns no package to this component, so no objects could be counted"
+            counted[c] = (len(custom), cls.category if cls else "", len(objs), partial, truncated)
             ok = bool(patches[c]) and patches[c] in allowed
             reason = why.get(c) or _verdict(patches[c], ok)
-            if truncated:
-                factors.append("The object list was cut at the row cap, so the object counts are a minimum."
-                               + ("" if partial else " Custom objects were read separately and are complete."))
             out.append(ComponentReport(
                 component=c, category=_category(patches[c], ok), release=installed[c], current_patch=patches[c],
                 deinstall_plugin=f"CL_{c}_DEINSTALL_PLUGIN" if f"CL_{c}_DEINSTALL_PLUGIN" in plugins else "",
                 packages=len(component_packages), objects_total=len(objs), objects_by_type=dict(Counter(o for o, _ in objs)), custom_objects=len(custom),
-                custom_sample=custom[:20], objects_truncated=truncated, risk=level, risk_factors=factors, reason=reason,
+                custom_sample=custom[:20], objects_truncated=truncated, reason=reason,
                 classification=cls))
         keep = {c: judged[c].model_dump(exclude={"component"}) for c in targets
                 if c in judged and c not in saved and judged[c].category != "unknown"}      # "unknown" is asked again
@@ -268,6 +263,13 @@ class SapAddonUninstallGuide(Workflow):
             if r.component in read:
                 item = read[r.component]
                 r.impact, r.effects, r.gaps = verdict(impacts, r.component, bool(item.objects) and item.objects_complete)
+                custom_count, category, total, partial, truncated = counted[r.component]
+                r.risk, r.risk_factors = risk(custom_count, category, total, partial, r.impact, *weigh(impacts, r.component))
+                if not item.packages:
+                    r.risk_factors[0] = "TDEVC assigns no package to this component, so no objects could be counted"
+                if truncated:
+                    r.risk_factors.append("The object list was cut at the row cap, so the object counts are a minimum."
+                                          + ("" if partial else " Custom objects were read separately and are complete."))
         coverage = (("Findings are limited to the checks shown. 'No effect found' never means safe to uninstall: dynamic calls, "
                      "external callers and usage history cannot be seen. ") if impacts else "Open transports and other impact are not checked. ")
         coverage += "Dependencies between components are not checked. "

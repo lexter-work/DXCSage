@@ -7,7 +7,8 @@ from openpyxl import load_workbook
 from sage.chat_export import _call
 from sage.reports import build, view
 from sage.runtime.analysis import tool_content
-from sage.sap.impact import Impact, discover_checks, verdict
+from sage.sap.addon import risk
+from sage.sap.impact import Impact, discover_checks, verdict, weigh
 from sage.sap.impact.base import CheckResult as ImpactCheck
 from sage.sap.requirements import CheckEnv, CheckResult
 from sage.sap.rfc import RfcError
@@ -166,3 +167,18 @@ def test_only_the_eligibility_tables_can_block_the_workflow():
     assert len(SapAddonUninstallGuide.checks) == 7
     assert all(levels[t] == "fail" for t in ("CVERS", "PAT03", "PAT08", "TADIR"))
     assert all(levels[t] == "warn" for t in ("WBCROSSGT", "AGR_USERS", "TBTCP", "DD02L", "ICFSERVICE", "E071"))
+
+
+def test_the_risk_comes_from_what_the_checks_found():
+    def level(name, impact, custom=0):
+        results = [ImpactCheck(name=name, title=name, headers=(), components={"A": impact})]
+        return risk(custom, "", 5, False, verdict(results, "A", True)[0], *weigh(results, "A"))[0]
+    found = Impact(status="found", summary="s")
+    for name in ("table_data", "custom_code", "background_jobs", "append_structures"):
+        assert level(name, found) == "HIGH"
+    assert level("roles_and_users", found) == "MEDIUM" and level("roles_and_users", Impact(status="found", high=True)) == "HIGH"
+    assert level("interfaces", found) == "MEDIUM" and level("open_transports", found) == "MEDIUM"
+    none, unread = Impact(status="none"), Impact(status="not_checked", reason="denied")
+    assert level("table_data", none) == "LOW" and level("table_data", unread) == "UNKNOWN"
+    assert level("table_data", none, 11) == "MEDIUM" and level("table_data", unread, 51) == "HIGH"
+    assert risk(0, "sap_core", 5, False, "no_effect_found")[0] == "HIGH" and risk(0, "sap_optional", 5, False, "incomplete")[0] == "UNKNOWN"

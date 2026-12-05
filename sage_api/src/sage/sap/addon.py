@@ -28,14 +28,19 @@ def is_custom(object_type: str, name: str, source_system: str) -> bool:
     return object_type not in HASH_NAMED and source_system.upper() != "SAP" and name.upper().startswith(("Z", "Y"))
 
 
-def risk(custom_objects: int, category: str = "", objects: int = 1, partial: bool = False) -> tuple[str, list[str]]:
-    """What this workflow can see: custom (Z*) objects inside the component's packages and the category the model gave it
-    (a judgment: it can only raise the level). Without a single object found, or with an object list that was cut,
-    the level is unknown, not low."""
-    level = "HIGH" if custom_objects > 50 else "MEDIUM" if custom_objects > 10 else "LOW" if objects and not partial else "UNKNOWN"
+def risk(custom_objects: int, category: str = "", objects: int = 1, partial: bool = False, impact: str = "no_effect_found",
+         high: tuple[str, ...] = (), medium: tuple[str, ...] = ()) -> tuple[str, list[str]]:
+    """The level from facts: the custom (Z*) objects in the component's packages and what the impact checks found (`high` and
+    `medium` describe the findings of each weight; `impact` is their verdict). Without a finding, an incomplete look is unknown,
+    not low. The category the model gave is a judgment: it can only raise the level."""
+    unsure = partial or not objects or impact == "incomplete"
+    level = "HIGH" if high or custom_objects > 50 else "MEDIUM" if medium or custom_objects > 10 else "UNKNOWN" if unsure else "LOW"
     factors = ([f"{custom_objects} custom object(s) sit in the packages of this component"] if custom_objects
                else [f"No custom objects found in the {'objects that were read' if partial else 'packages of this component'}"] if objects
                else ["No repository object was found, so the impact is unknown"])
+    factors += [*high, *medium]
+    if impact == "incomplete":
+        factors.append("The impact checks could not look at everything")
     if category == "sap_core":
         level = "HIGH"
         factors.append("Classified as part of the SAP core or a technical base (AI judgment)")

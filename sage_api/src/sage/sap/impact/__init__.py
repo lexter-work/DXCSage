@@ -48,6 +48,19 @@ class CheckContext:
         return await self._ctx.task(task_cls, data, replay_rfc_error=True)
 
 
+HIGH_CHECKS = ("table_data", "custom_code", "background_jobs", "append_structures")     # any finding: data, code or jobs would break
+
+
+def weigh(results: list[CheckResult], component: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """(findings that make the risk high, findings that make it at least medium), each as a risk factor."""
+    high, medium = [], []
+    for r in results:
+        impact = r.components[component]
+        if impact.status == "found":
+            (high if r.name in HIGH_CHECKS or impact.high else medium).append(f"{r.title}: {impact.summary}")
+    return tuple(high), tuple(medium)
+
+
 def verdict(results: list[CheckResult], component: str, inventory_ok: bool) -> tuple[str, list[str], list[str]]:
     """(verdict, checks that found something, checks with a gap) from the facts alone. "no_effect_found" needs every
     check to have looked at everything, on a component whose objects are all known."""
