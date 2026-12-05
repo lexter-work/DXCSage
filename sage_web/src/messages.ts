@@ -25,7 +25,7 @@ export type ToolItem = {
   command?: boolean
   status: ToolStatus; steps: StepView[]; runId?: number; system?: CallDetail['system']; startedAt?: string; endedAt?: string | null
 }
-export type Item = { kind: 'user'; text: string } | { kind: 'assistant'; text: string }
+export type Item = { kind: 'user'; text: string; runId?: number } | { kind: 'assistant'; text: string }
   | { kind: 'context'; id: number; command: 'clear' | 'compact'; summary: string } | ToolItem
 
 const ms = (a?: string, b?: string) => (a && b ? Date.parse(b) - Date.parse(a) : undefined)
@@ -49,7 +49,7 @@ export function buildItems(messages: Msg[], hideRunId: number | null = null, inf
     const hide = hideRunId !== null && m.run_id === hideRunId && m.role === 'assistant'
     const hideResult = hideRunId !== null && m.run_id === hideRunId
     for (const b of JSON.parse(m.content) as any[]) {
-      if (b.type === 'text' && m.role === 'user') items.push({ kind: 'user', text: b.text })
+      if (b.type === 'text' && m.role === 'user') items.push({ kind: 'user', text: b.text, runId: m.run_id ?? undefined })
       else if (b.type === 'text' && !hide) items.push({ kind: 'assistant', text: b.text })
       else if (b.type === 'context') items.push({ kind: 'context', id: m.id, command: b.command, summary: b.summary })
       else if ((b.type === 'tool_use' && !hide) || (b.type === 'command' && !hideResult)) {

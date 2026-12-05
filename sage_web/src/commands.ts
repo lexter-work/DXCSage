@@ -70,11 +70,11 @@ export function parseCommand(text: string, registry: Command[] = []) {
   return { workflow, params: Object.fromEntries(params) }
 }
 
-function quoted(value: string) {
+export function quoted(value: string) {
   return value && !/[\s"'\\]/.test(value) ? value : `"${value.replace(/["\\]/g, '\\$&')}"`
 }
 const inList = (value: string) => JSON.stringify(value).slice(1, -1).replace(/'/g, '\\u0027')   // inside '...' JSON
-const listArgument = (json: string) => `'${json.replace(/'/g, '\\u0027')}'`
+export const listArgument = (json: string) => `'${json.replace(/'/g, '\\u0027')}'`
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 const starts = (value: string, typed: string) => value.toLowerCase().startsWith(typed.toLowerCase())
 

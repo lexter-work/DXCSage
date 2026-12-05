@@ -55,6 +55,9 @@ For `sap_user_role_review`, `sap_user_role_change`, `sap_role_auth_review` and `
 - **Describe them in the chat.** The model fills the change list from what the user wrote, runs the review, shows the findings, and calls a change workflow only after the user confirmed the exact list.
 - **Attach an Excel file** with **Attach Excel** in the chat. The file is read for that user only. Three templates are in the **Templates** menu of the chat (also at `api/templates/<kind>.xlsx`): user roles (`Username, Role, Action`), role authorizations (`Role, Object, Field, Current Value, Requested Value, Action`) and remove transaction codes (`Role, Tcode`; the CSV of `sap_obsolete_tcodes` fits). The sample rows are on a separate sheet, so uploading an untouched template changes nothing. An organization level is a Field that starts with `$` (for example `$BUKRS`) with no Object; the role must already have the level, and derived roles keep their own organization values. `ZFM_RR_ORG_LEVEL_CHANGE` is a draft that was never run: check its `PRGN_1252_*` calls in SE37 first.
 
+## Retry
+**Retry** under a chat request or on a finished slash command card does it again, as a new run at the end of the chat with the current chat model. A read-only slash command runs at once. `/sap_user_role_change`, `/sap_role_auth_change` and `/sap_record_policy_review` are only put back in the message box: for a change, add `confirmed=true` and send. A chat request whose earlier run called a change workflow asks for confirmation first. `/clear` and `/compact` have no Retry.
+
 ## Slash command suggestions
 Type `/` in the chat to pick a command, then a parameter. After `parameter=` Sage suggests values: the systems the command is enabled on, saved policies, fixed choices, attached files, a fill-in template for list parameters, and values from your own earlier runs. Tab inserts a suggestion, and so does Enter while one is highlighted.
 

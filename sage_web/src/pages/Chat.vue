@@ -9,6 +9,7 @@ import ConfirmModal from '../components/ConfirmModal.vue'
 import StatusPill from '../components/StatusPill.vue'
 import Icon from '../components/Icon.vue'
 import { toast } from '../toast'
+import { planRetry } from '../retry'
 
 const PROVIDER_NAMES: Record<string, string> = { anthropic: 'Claude', openai: 'GPT', bedrock: 'Claude (Bedrock)' }
 const pname = (p: string) => PROVIDER_NAMES[p] ?? p
@@ -169,33 +170,61 @@ async function onFiles(e: Event) {
   } finally { uploading.value = false; input.value = '' }
 }
 const summary = (f: any) => (f.kind ? `${f.kind_title}: ${f.rows} row(s)` + (f.error_count ? `, ${f.error_count} row error(s)` : '') : 'layout not recognised')
-async function send() {
-  if (!current.value || !text.value.trim() || activeRun.value || sending.value) return
-  const chatId = current.value.id
-  const draft = text.value
-  const isCommand = draft.trimStart().startsWith('/')
-  const files = [...attached.value]
+// Starts a run in the open chat and follows it. `build` may throw: its message is shown.
+async function start(chatId: number, build: () => [path: string, body: unknown], accepted: () => void) {
   sending.value = true
   try {
-    const command = isCommand ? parseCommand(draft, commands.value) : null
-    if (command && files.length && !('file_id' in command.params) && !('changes' in command.params)
-        && commands.value.find(c => c.name === command.workflow)?.input_fields.some(f => f.name === 'file_id')) {
-      if (files.length !== 1) throw new Error('Attach one Excel file for this slash command.')
-      command.params.file_id = files[0].id
-    }
-    // Keep the attachment selected so the same file can be used to confirm a reviewed change.
-    const { run_id } = command
-      ? await post(`api/chats/${chatId}/commands`, command)
-      : await post(`api/chats/${chatId}/runs`, { text: draft, files: files.map(f => f.id) })
+    const [path, body] = build()
+    const { run_id } = await post(`api/chats/${chatId}/${path}`, body)
     if (current.value?.id !== chatId) { await loadChats(); return }
-    text.value = ''
-    if (isCommand) loadCommands()
-    if (!isCommand) pending.value = pending.value.filter(f => !files.includes(f))
+    accepted()
     const updated = await get(`api/chats/${chatId}/messages`).catch(toast)
     if (current.value?.id !== chatId) return
     if (updated) messages = updated
     attach(run_id)
   } catch (e) { toast(e) } finally { sending.value = false }
+}
+async function send() {
+  if (!current.value || !text.value.trim() || activeRun.value || sending.value) return
+  const draft = text.value
+  const isCommand = draft.trimStart().startsWith('/')
+  const files = [...attached.value]
+  await start(current.value.id, () => {
+    if (!isCommand) return ['runs', { text: draft, files: files.map(f => f.id) }]
+    const command = parseCommand(draft, commands.value)
+    if (files.length && !('file_id' in command.params) && !('changes' in command.params)
+        && commands.value.find(c => c.name === command.workflow)?.input_fields.some(f => f.name === 'file_id')) {
+      if (files.length !== 1) throw new Error('Attach one Excel file for this slash command.')
+      command.params.file_id = files[0].id
+    }
+    // Keep the attachment selected so the same file can be used to confirm a reviewed change.
+    return ['commands', command]
+  }, () => {
+    text.value = ''
+    if (isCommand) loadCommands()
+    else pending.value = pending.value.filter(f => !files.includes(f))
+  })
+}
+const confirmRetry = ref<{ chatId: number; text: string } | null>(null)
+const sendAgain = (chatId: number, again: string) => start(chatId, () => ['runs', { text: again, files: [] }], () => {})
+async function retryItem(item: Item) {
+  if (!current.value || activeRun.value || sending.value) return
+  const chatId = current.value.id
+  const plan = planRetry(item, items.value, commands.value)
+  if (!plan) return
+  if (plan.do === 'command') await start(chatId, () => ['commands', plan.command], loadCommands)
+  else if (plan.do === 'text') await sendAgain(chatId, plan.text)
+  else if (plan.do === 'draft') {
+    if (text.value.trim()) return toast('Clear the message box first, then retry.')
+    await chooseCommand({ label: '', detail: '', text: plan.text })
+    suggestionsDismissed.value = true
+    toast(plan.hint)
+  } else confirmRetry.value = { chatId, text: plan.text }
+}
+function confirmedRetry() {
+  const again = confirmRetry.value
+  confirmRetry.value = null
+  if (again && current.value?.id === again.chatId && !activeRun.value && !sending.value) sendAgain(again.chatId, again.text)
 }
 async function chooseCommand(suggestion: CommandSuggestion) {
   const at = suggestion.cursor ?? suggestion.text.length
@@ -308,7 +337,8 @@ onBeforeUnmount(() => { closeStream(); clearInterval(tick); window.removeEventLi
         <button v-if="boundary && boundary.index > 0" type="button" class="btn sm context-toggle" :aria-expanded="showEarlier"
                 @click="showEarlier = !showEarlier">{{ showEarlier ? 'Hide earlier messages' : 'Show earlier messages' }}</button>
         <template v-for="(it, i) in visibleItems" :key="i + (showEarlier ? 0 : boundary?.index ?? 0)">
-          <div v-if="it.kind === 'user'" class="u">{{ it.text }}</div>
+          <div v-if="it.kind === 'user'" class="request"><div class="u">{{ it.text }}</div>
+            <button type="button" class="btn sm ghost" :disabled="!!activeRun || sending" aria-label="Retry this request" @click="retryItem(it)">Retry</button></div>
           <div v-else-if="it.kind === 'assistant'" class="a"><div class="by"><span class="mk"><i /></span>Sage</div><p>{{ it.text }}</p></div>
           <div v-else-if="it.kind === 'context'" class="callout context-notice">
             <div><b>{{ it.command === 'clear' ? 'Chat context cleared' : 'Chat context compacted' }}</b>
@@ -340,6 +370,7 @@ onBeforeUnmount(() => { closeStream(); clearInterval(tick); window.removeEventLi
             <p v-else-if="it.status === 'running'" class="d0 muted">Starting the workflow.</p>
             <AnalysisBlock v-if="analysisOf(it)" :analysis="analysisOf(it)!" />
             <div v-if="it.callId && (it.status === 'ok' || it.status === 'error')" class="rowx" style="padding:0 16px 10px"><a class="btn sm" :href="`api/tool-calls/${it.callId}/report.xlsx`" download>Download report (.xlsx)</a><span class="help">Input, result and status of this call.</span></div>
+            <div v-if="it.command && it.status !== 'running' && it.status !== 'waiting'" class="rowx" style="padding:0 16px 10px"><button type="button" class="btn sm" :disabled="!!activeRun || sending" :aria-label="`Retry /${it.name}`" @click="retryItem(it)">Retry</button></div>
             <details class="io"><summary><Icon name="chev" />Input sent to the workflow</summary><pre>{{ JSON.stringify(it.input, null, 2) }}</pre></details>
             <details v-if="it.output" class="io" :open="it.command || undefined"><summary><Icon name="chev" />{{ it.command ? (it.isError ? 'Command error' : 'Command result') : (it.isError ? 'Error returned to the model' : 'Result returned to the model') }}</summary><pre>{{ it.output }}</pre></details>
           </article>
@@ -382,5 +413,7 @@ onBeforeUnmount(() => { closeStream(); clearInterval(tick); window.removeEventLi
 
     <ConfirmModal :open="!!confirmDel" title="Delete this chat?" confirm-label="Delete chat"
       text="The chat disappears from your list. Its run records and the audit log are kept." @confirm="remove" @cancel="confirmDel = null" />
+    <ConfirmModal :open="!!confirmRetry" title="Send this request again?" confirm-label="Send again"
+      text="The earlier run of this request called a workflow that changes SAP. Sending it again may make the change again." @confirm="confirmedRetry" @cancel="confirmRetry = null" />
   </section>
 </template>
