@@ -21,6 +21,19 @@ Workflow steps stay fixed and deterministic. The agent never calls SAP and gets 
 
 Without an assigned agent, behaviour is unchanged.
 
+## Default agents
+
+Added after the first release. Every installed workflow declares `default_agent`, one of the agents defined in `analysis_agents.DEFAULT_AGENTS`:
+
+| Agent | Model | Workflows |
+|---|---|---|
+| Risk Reviewer | `claude-opus-5-5` | `sap_user_role_review`, `sap_role_auth_review`, `sap_user_sod_check`, `sap_addon_uninstall_guide` |
+| Change Verifier | `claude-sonnet-5-5` | `sap_user_role_change`, `sap_role_auth_change` |
+| Readiness Advisor | `claude-sonnet-5-5` | `sap_readiness_check`, `sap_auth_requirements`, `sap_obsolete_tcodes` |
+| Operations Monitor | `claude-haiku-5-5` | `sap_sum_status`, `sap_record_policy_review` |
+
+At API start, a workflow that was never seeded gets its default agent, created if no agent of that name exists, with the chat and slash switch on and the scheduled switch off. `agent_seeds` records the workflow, so later admin choices, including no agent, are never overridden. A workflow that already has an assignment keeps it. When the preferred model is not in `providers.models`, the first listed Anthropic model of the same family is used, else the first listed one. A scheduled SUM status result counts as changed when its state or phase changes.
+
 ## Data
 
 New columns use the `MIGRATIONS` list in `db.py`.
@@ -140,7 +153,7 @@ On the testing device, after commit and push: one real run with a real API key a
 
 ## Risks
 
-- Slash command and scheduled runs start sending SAP result data to Anthropic or OpenAI. Today they send nothing. The admin switches are off until set.
+- Slash command and scheduled runs start sending SAP result data to Anthropic or OpenAI. Today they send nothing. Default agents switch chat and slash runs on; scheduled runs stay off until an admin sets them.
 - Token cost rises with assigned agents, mostly for frequent schedules whose results keep changing.
 - Findings can be wrong. They are labelled, and no action follows from them automatically.
 - Chat and slash runs take longer by the time of one model call.

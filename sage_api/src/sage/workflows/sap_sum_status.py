@@ -35,6 +35,7 @@ class SumOutput(BaseModel):
 
 class SapSumStatus(Workflow):
     analysis_tier = "light"
+    default_agent = "Operations Monitor"
     analysis_advice = "State the current SUM phase and whether an operator must act now, with the reason."
     name = "sap_sum_status"
     slash_command = True

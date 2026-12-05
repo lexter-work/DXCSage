@@ -32,6 +32,7 @@ class AuthReqOutput(BaseModel):
 
 class SapAuthRequirements(Workflow):
     analysis_tier = "standard"
+    default_agent = "Readiness Advisor"
     analysis_advice = "Point out missing or very broad authorizations and say what to request from the security team."
     name = "sap_auth_requirements"
     slash_command = True

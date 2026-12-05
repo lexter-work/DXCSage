@@ -27,6 +27,7 @@ class SodOutput(BaseModel):
 
 class SapUserSodCheck(Workflow):
     analysis_tier = "deep"
+    default_agent = "Risk Reviewer"
     analysis_advice = "Rank segregation of duties conflicts by risk and propose how to separate them."
     name = "sap_user_sod_check"
     slash_command = True

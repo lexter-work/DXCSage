@@ -24,6 +24,7 @@ class Workflow(ABC):
     """The tool the model calls once. Runs fixed steps by calling shared tasks."""
     analysis_advice: ClassVar[str] = ""                # what an analysis agent of this workflow should cover (shown to the admin, sent to the model)
     analysis_tier: ClassVar[str] = "standard"          # suggested model strength: light, standard or deep
+    default_agent: ClassVar[str] = ""                  # a name in analysis_agents.DEFAULT_AGENTS; every installed workflow sets one
 
     @classmethod
     def analysis_fingerprint(cls, output) -> str:

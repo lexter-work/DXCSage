@@ -84,6 +84,7 @@ CREATE TABLE IF NOT EXISTS workflow_agents(
   workflow TEXT PRIMARY KEY, agent_id INTEGER NOT NULL REFERENCES agents(id),
   on_runs INTEGER NOT NULL DEFAULT 0, on_schedules INTEGER NOT NULL DEFAULT 0,
   updated_by TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS agent_seeds(workflow TEXT PRIMARY KEY);   -- workflows that already got their default agent
 CREATE TABLE IF NOT EXISTS workflow_notifications(
   workflow TEXT NOT NULL, group_id INTEGER NOT NULL REFERENCES email_groups(id) ON DELETE CASCADE,
   events TEXT NOT NULL, mode TEXT NOT NULL DEFAULT 'instant', include_analysis INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(workflow, group_id));

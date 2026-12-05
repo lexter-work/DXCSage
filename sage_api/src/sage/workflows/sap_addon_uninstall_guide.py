@@ -61,6 +61,7 @@ def _any(field, values):
 
 class SapAddonUninstallGuide(Workflow):
     analysis_tier = "deep"
+    default_agent = "Risk Reviewer"
     analysis_advice = "Judge the uninstall risk of each component, name blockers first, and give the order of next steps."
     name = "sap_addon_uninstall_guide"
     slash_command = True

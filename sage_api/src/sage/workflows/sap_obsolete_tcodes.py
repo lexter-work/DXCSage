@@ -26,6 +26,7 @@ class ObsoleteOutput(BaseModel):
 
 class SapObsoleteTcodes(Workflow):
     analysis_tier = "standard"
+    default_agent = "Readiness Advisor"
     analysis_advice = "Summarize which roles hold obsolete transaction codes and what to replace first."
     name = "sap_obsolete_tcodes"
     slash_command = True

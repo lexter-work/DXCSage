@@ -1,0 +1,49 @@
+from sage.analysis_agents import DEFAULT_AGENTS
+from sage.workflows.registry import discover
+from tests.conftest import login_admin
+
+
+def test_every_installed_workflow_declares_a_default_agent():
+    for name, cls in discover().items():
+        assert cls.default_agent in DEFAULT_AGENTS, name
+
+
+async def test_a_new_install_has_the_default_agents_assigned_for_chat_and_slash_runs(client, app):
+    await login_admin(client)
+    agents = {a["name"]: a for a in (await client.get("/api/agents")).json()}
+    assert set(agents) == set(DEFAULT_AGENTS)
+    assert sorted(w for a in agents.values() for w in a["workflows"]) == sorted(discover())
+    assert agents["Risk Reviewer"]["model"] == "claude-opus-5-5" and agents["Operations Monitor"]["model"] == "claude-haiku-5-5"
+    assert all(a["instructions"] and a["model_listed"] for a in agents.values())
+    info = (await client.get("/api/workflows/sap_sum_status/agent")).json()
+    assert (info["agent_id"], info["on_runs"], info["on_schedules"]) == (agents["Operations Monitor"]["id"], True, False)
+
+
+async def test_seeding_again_never_overrides_what_the_admin_chose(client, app):
+    await login_admin(client)
+    profiles = app.state.services.profiles
+    reviewer = next(a for a in await profiles.items() if a["name"] == "Risk Reviewer")
+    await profiles.save(reviewer["id"], {**reviewer, "name": "Our reviewer", "instructions": "Ours."}, "admin")
+    await profiles.assign("sap_sum_status", None, False, False, "admin")
+    await profiles.assign("sap_user_sod_check", reviewer["id"], False, True, "admin")
+    await profiles.seed_defaults()
+    assert (await profiles.assignment("sap_sum_status"))["agent_id"] is None
+    assert await profiles.assignment("sap_user_sod_check") == {"agent_id": reviewer["id"], "on_runs": False, "on_schedules": True}
+    assert len(await profiles.items()) == len(DEFAULT_AGENTS)
+
+
+async def test_a_new_workflow_gets_its_default_and_a_synced_model_list_is_respected(client, app):
+    await login_admin(client)
+    svc = app.state.services
+    await svc.db.execute("DELETE FROM workflow_agents")
+    await svc.db.execute("DELETE FROM agent_seeds")
+    await svc.db.execute("DELETE FROM agents")
+    await svc.settings.set("providers.models", {"anthropic": ["claude-x-sonnet", "claude-x-haiku"]}, "t")
+    await svc.profiles.seed_defaults()
+    models = {a["name"]: a["model"] for a in await svc.profiles.items()}
+    assert models["Operations Monitor"] == "claude-x-haiku" and models["Change Verifier"] == "claude-x-sonnet"
+    assert models["Risk Reviewer"] == "claude-x-sonnet"                       # no opus listed: the first listed model
+    await svc.db.execute("DELETE FROM agent_seeds WHERE workflow='sap_sum_status'")      # as if the workflow were new
+    await svc.db.execute("DELETE FROM workflow_agents WHERE workflow='sap_sum_status'")
+    await svc.profiles.seed_defaults()
+    assert (await svc.profiles.assignment("sap_sum_status"))["on_runs"] is True

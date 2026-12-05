@@ -20,6 +20,7 @@ def create_app(*, data_dir=None, key_dir=None, connector=None, providers=None,
                                    ssh_connector=ssh_connector, ssh_host_key=ssh_host_key, mail_sender=mail_sender)
         app.state.services = svc
         await svc.auth.ensure_bootstrap_admin(os.environ if env is None else env)
+        await svc.profiles.seed_defaults()
         await svc.agent.recover_on_startup()
         svc.agent.start_scheduler()
         yield

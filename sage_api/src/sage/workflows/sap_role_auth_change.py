@@ -21,6 +21,7 @@ class ChangeOutput(BaseModel):
 
 class SapRoleAuthChange(Workflow):
     analysis_tier = "standard"
+    default_agent = "Change Verifier"
     analysis_advice = "Compare the applied changes with the request and name failures that need follow-up."
     name = "sap_role_auth_change"
     slash_command = True

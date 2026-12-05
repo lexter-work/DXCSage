@@ -44,6 +44,7 @@ def _in_list(field, numbers):
 
 class SapReadinessCheck(Workflow):
     analysis_tier = "standard"
+    default_agent = "Readiness Advisor"
     analysis_advice = "Say whether the check finished, which prerequisites block it, and what to do next."
     name = "sap_readiness_check"
     slash_command = True

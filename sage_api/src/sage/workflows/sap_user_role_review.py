@@ -31,6 +31,7 @@ async def policy_args(ctx, raw, extra: str | None) -> list[dict]:
 
 class SapUserRoleReview(Workflow):
     analysis_tier = "deep"
+    default_agent = "Risk Reviewer"
     analysis_advice = "Rank the risks of the requested role assignments and say which ones need approval."
     name = "sap_user_role_review"
     slash_command = True

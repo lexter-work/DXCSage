@@ -6,9 +6,45 @@ class ProfileError(Exception):
     pass
 
 
+# name: (model family, preferred model, instructions). A workflow picks one with Workflow.default_agent.
+DEFAULT_AGENTS = {
+    "Risk Reviewer": ("opus", "claude-opus-5-5",
+                      "You are a SAP security and risk reviewer. Rank findings from highest to lowest risk. For each finding name the user, role, "
+                      "object or component it concerns, why it matters, and what to do about it. Say clearly what blocks the work and what needs "
+                      "an approval. If the result shows no risk, say so in one line."),
+    "Change Verifier": ("sonnet", "claude-sonnet-5-5",
+                        "You verify SAP changes after they ran. Compare what was requested with what the result reports as done. List what "
+                        "succeeded, what failed and what was skipped, with the reason the result gives. End with the follow-up steps. Never "
+                        "claim a change succeeded unless the result shows it."),
+    "Readiness Advisor": ("sonnet", "claude-sonnet-5-5",
+                          "You advise a SAP Basis team on preparation work. Name blockers first, then missing prerequisites, then clean-up that "
+                          "can wait. Give the next steps in order, and say who has to act when the result makes that clear."),
+    "Operations Monitor": ("haiku", "claude-haiku-5-5",
+                           "You report operational state to an operator. Answer first: is action needed now, yes or no. Then give the state "
+                           "and the one next step. Keep it to a few short lines."),
+}
+
+
 class AnalysisAgents:
     def __init__(self, db, audit, settings, providers, workflows, clock=utcnow):
         self._db, self._audit, self._settings, self._providers, self._workflows, self._clock = db, audit, settings, providers, workflows, clock
+
+    async def seed_defaults(self):
+        """Give each workflow its default agent, switched on for chat and slash runs. Once per workflow: later admin choices stay."""
+        seeded = {r["workflow"] for r in await self._db.fetchall("SELECT workflow FROM agent_seeds")}
+        listed = (await self.models()).get("anthropic", [])
+        for workflow, cls in self._workflows.items():
+            if workflow in seeded or not cls.default_agent or not listed:
+                continue
+            if (await self.assignment(workflow))["agent_id"] is None:
+                name = cls.default_agent
+                family, preferred, instructions = DEFAULT_AGENTS[name]
+                agent = next((a for a in await self.items() if a["name"].casefold() == name.casefold()), None)
+                model = preferred if preferred in listed else next((m for m in listed if family in m), listed[0])
+                agent_id = agent["id"] if agent else await self.save(
+                    None, {"name": name, "provider": "anthropic", "model": model, "instructions": instructions}, "system")
+                await self.assign(workflow, agent_id, True, False, "system")
+            await self._db.execute("INSERT INTO agent_seeds(workflow) VALUES(?)", (workflow,))
 
     async def models(self) -> dict[str, list[str]]:
         listed = await self._settings.get("providers.models")
