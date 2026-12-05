@@ -147,9 +147,9 @@ export const SETTINGS_HELP: Record<string, SettingHelp> = {
     effect: 'Read when a check starts. A rule fires when the user holds every side, even across different roles. A transaction code with a wildcard in a role is not matched.',
   },
   'readiness.prerequisite_notes': {
-    summary: 'The SAP Notes the Readiness Check workflow needs on a system before it starts the analysis job.',
-    format: 'JSON object. "notes" lists the notes (number, optional remark, optional "conditional": true, which is reported but never blocks). "download_wait_seconds" and "download_poll_seconds" control waiting for missing notes. "require_implemented" blocks on notes that are downloaded but not implemented. "implementation_status" names the SAP table, field and values that mean implemented.',
-    fallback: 'Eight notes, wait 600 s, check every 15 s, implemented notes required (table CWBNTCUST, field PRSTATUS, value E).',
-    effect: 'Read when a run starts. A run already in progress keeps the list it started with.',
+    summary: 'The SAP Notes the Readiness Check workflow needs on a system before it starts the analysis job. Sage only checks for these notes; it never downloads or implements them.',
+    format: 'JSON object. "notes" lists the notes (number, optional remark, optional "conditional": true, which is reported but never blocks). "require_implemented" blocks on notes that are present but not implemented. "implementation_status" names the SAP table, field and values that mean implemented. A system can override this whole list for itself in its Readiness Check setup, under "Prerequisite SAP Notes".',
+    fallback: 'Eight notes, implemented notes required (table CWBNTCUST, field PRSTATUS, value E).',
+    effect: 'Read when a run starts. A run already in progress keeps the list it started with. Any required note missing or not implemented fails the run before the analysis job is scheduled.',
   },
 }

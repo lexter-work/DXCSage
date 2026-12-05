@@ -21,7 +21,6 @@ def _gui(typ, tcode, text):
 # The short text to type in SAP GUI when creating each object.
 SAP_GUI: dict[str, dict] = {
     GROUP: _gui("Function group", "SE80", "Custom RFC utilities for Sage"),
-    "LZFG_DXCSAGERCC": _gui("Include", "SE80", "Sage: local class for the SAP Notes download"),
     "LZFG_DXCSAGERRC": _gui("Include", "SE80", "Sage: local classes for role changes"),
     "LZFG_DXCSAGESYC": _gui("Include", "SE80", "Sage: local class for the authorization scan"),
     "ZROLE_AUTH_VALUE": _gui("Structure", "SE11", "One authorization value (role auth add/remove)"),
@@ -30,7 +29,6 @@ SAP_GUI: dict[str, dict] = {
         "ZFM_RC_START_ANALYSIS": "Schedule RC_COLLECT_ANALYSIS_DATA as an immediate job",
         "ZFM_CHECK_JOB_STATUS": "Read TBTCO status for one background job",
         "ZFM_RC_FETCH_ANALYSIS": "Return the Readiness Check ZIP archive over RFC",
-        "ZFM_RC_NOTES_DOWNLOAD": "Schedule the SNOTE download of missing SAP Notes",
         "ZFM_RR_TC_OBS_START": "Schedule PROFGEN_CORR_REPORT_2 (SU25 2D) as a job",
         "ZFM_RR_TC_OBS_FETCH": "Read spool of a finished PROFGEN_CORR_REPORT_2 job",
         "ZFM_RR_ROLE_AUTH_CHANGE": "Add/remove PFCG role authorization values (RFC)",
@@ -43,7 +41,6 @@ SAP_GUI: dict[str, dict] = {
 
 # Objects a guide creates besides the function group and the object itself.
 _ALSO_CREATES = {
-    "ZFM_RC_NOTES_DOWNLOAD": ["LZFG_DXCSAGERCC"],
     "ZFM_RR_ROLE_AUTH_CHANGE": ["ZROLE_AUTH_VALUE"],
     "ZFM_RR_ORG_LEVEL_CHANGE": ["ZROLE_ORG_VALUE"],
     "ZFM_RR_TCODE_REMOVE": ["LZFG_DXCSAGERRC"],
@@ -151,8 +148,8 @@ CATALOG: dict[str, dict] = {
         "title": "Function group for all Sage function modules",
         "summary": "The one function group that holds every custom function module and the local classes Sage uses. Create it first.",
         "flow": [
-            {"title": "Holds the function modules", "text": "ZFM_RC_START_ANALYSIS, ZFM_RC_FETCH_ANALYSIS, ZFM_RC_NOTES_DOWNLOAD, ZFM_CHECK_JOB_STATUS and ZFM_AUTH_REQ_LIST live in it."},
-            {"title": "Holds the local classes", "text": "The notes download and the authorization scan keep their logic in local classes. Each class sits in its own include of the group."},
+            {"title": "Holds the function modules", "text": "ZFM_RC_START_ANALYSIS, ZFM_RC_FETCH_ANALYSIS, ZFM_CHECK_JOB_STATUS and ZFM_AUTH_REQ_LIST live in it."},
+            {"title": "Holds the local classes", "text": "The authorization scan keeps its logic in a local class, in its own include of the group."},
             {"title": "One S_RFC value covers all", "text": "Granting S_RFC for the group name lets the RFC user call every function module in it."},
         ],
         "interface": None,
@@ -231,40 +228,6 @@ CATALOG: dict[str, dict] = {
         "notes": [
             "TRIGOFFSET 999991810 was read in the debugger on one system (TS3). It may differ on another system or after a new collection run. If you get ARCHIVE_NOT_FOUND, find the value again: set a breakpoint on CL_GUI_FRONTEND_SERVICES=>GUI_DOWNLOAD, run the report, and read the values in the call stack.",
             "Test in SE37 (F8) only after at least one Readiness Check run has finished on the system.",
-        ],
-    },
-    "ZFM_RC_NOTES_DOWNLOAD": {
-        "kind": "function_module",
-        "title": "Download missing SAP Notes",
-        "summary": "Schedules the standard SNOTE download job for a list of notes. SCWN_NOTES_DOWNLOAD needs a dialog, so the module uses CL_SCWN_DARK_API=>SCHEDULE_DOWNLOAD, which runs as a background job. It only downloads: implementing a note stays a manual SNOTE step.",
-        "flow": [
-            {"title": "Receive the notes", "text": "IT_NOTES lists the note numbers (and versions) that CWBNTHEAD does not contain. IV_DESCRIPTION is optional."},
-            {"title": "Clean the list", "text": "The class removes empty and duplicate rows."},
-            {"title": "Check S_BTCH_JOB", "text": "JOBACTION = RELE and JOBGROUP = *. On failure the module returns an error message in ET_RETURN."},
-            {"title": "Schedule the download", "text": "CL_SCWN_DARK_API=>SCHEDULE_DOWNLOAD creates the standard job R_SCWN_DARK_NOTES_DOWNLOAD. No COMMIT WORK, as the standard UI does not issue one."},
-            {"title": "Return ids and messages", "text": "EV_SCHEDULE_ID, EV_RUN_ID and EV_JOB_COUNT identify the job. ET_RETURN carries messages. Sage then waits until the notes appear in CWBNTHEAD."},
-        ],
-        "interface": {
-            "importing": [_p("IT_NOTES", "CWB_T_NOTE"), _p("IV_DESCRIPTION", "TEXT80", True)],
-            "exporting": [_p("EV_SCHEDULE_ID", "CWBSCHLD"), _p("EV_RUN_ID", "CWBRUN_ID"), _p("EV_JOB_COUNT", "BTCJOBCNT"), _p("ET_RETURN", "BAPIRET2_T")],
-            "exceptions": [],
-        },
-        "create": [
-            {"title": f"Create the function group {GROUP} if it does not exist", "text": "See the function group guide."},
-            {"title": "Create the include for the local class", "text": f"Create include LZFG_DXCSAGERCC (short text: {_text('LZFG_DXCSAGERCC')}) and add INCLUDE LZFG_DXCSAGERCC. to the main program of {GROUP}, next to the other class includes. Skip this when the include exists."},
-            {"title": "Paste the local class and activate", "text": "Paste the Local class part into LZFG_DXCSAGERCC, then activate. A local class needs no class text elements."},
-            {"title": "Create the function module ZFM_RC_NOTES_DOWNLOAD", "text": f"SE37, function group {GROUP}. Short text: {_text('ZFM_RC_NOTES_DOWNLOAD')}. {_REMOTE}"},
-            {"title": "Define the interface", "text": f"{_ENTER} {_BY_VALUE}"},
-            {"title": "Paste the body and activate", "text": "Keep the body to these few lines. A longer single-module version once failed the syntax check on one system, so the logic stays in the class."},
-        ],
-        "parts": [
-            {"label": "Local class", "file": "ZFM_RC_NOTES_DOWNLOAD.class.abap", "where": "Include LZFG_DXCSAGERCC"},
-            {"label": "Function module body", "file": "ZFM_RC_NOTES_DOWNLOAD.body.abap", "where": "SE37 > Source code tab, below the FUNCTION line"},
-        ],
-        "notes": [
-            "Not run yet. After the first call, check SM37 for the job NOTES_NTDWLD_<run id> and confirm it was released.",
-            "Not confirmed: the S_BTCH_JOB fields. Check them in SU21.",
-            "SNOTE downloads must already work for dialog users on the system (download service or technical user), or the job fails.",
         ],
     },
     "ZFM_RR_TC_OBS_START": {

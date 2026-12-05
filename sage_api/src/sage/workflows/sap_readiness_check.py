@@ -1,11 +1,12 @@
-"""SAP Readiness Check: check notes, schedule RC_COLLECT_ANALYSIS_DATA, wait for the job, download the ZIP.
-Durable: one long-held run that survives restarts. Uploading the ZIP to SAP is manual."""
+"""SAP Readiness Check: check prerequisite SAP Notes are present (and implemented), schedule
+RC_COLLECT_ANALYSIS_DATA, wait for the job, download the ZIP. Missing notes stop the run; Sage never
+schedules a note download itself. Durable: one long-held run that survives restarts. Uploading the ZIP
+to SAP is manual."""
 from pydantic import BaseModel
 
-from sage.runtime.errors import WaitTimeout, WorkflowFailed
+from sage.runtime.errors import WorkflowFailed
 from sage.sap.requirements import SettingPresent, TableReadable
 from sage.tasks.rc_fetch_archive import FetchArchive, FetchArchiveIn
-from sage.tasks.rc_notes_download import NotesDownload, NotesDownloadIn
 from sage.tasks.rc_start_analysis import StartAnalysis, StartAnalysisIn
 from sage.tasks.sap_job_status import JobStatus, JobStatusIn
 from sage.tasks.sap_read_table import ReadTable, ReadTableIn
@@ -45,11 +46,12 @@ class SapReadinessCheck(Workflow):
     name = "sap_readiness_check"
     slash_command = True
     description = ("Run SAP Readiness Check data collection on a registered SAP system: verify prerequisite SAP Notes "
-                   "(downloading missing ones), schedule RC_COLLECT_ANALYSIS_DATA, wait until the job finishes (can take hours), "
-                   "and download the ZIP archive. Upload to SAP Readiness Check stays manual.")
+                   "are present and implemented (stop and flag if not; Sage never downloads notes itself), schedule "
+                   "RC_COLLECT_ANALYSIS_DATA, wait until the job finishes (can take hours), and download the ZIP archive. "
+                   "Upload to SAP Readiness Check stays manual.")
     Input, Output, durable = ReadinessInput, ReadinessOutput, True
     schedulable, schedule_min_minutes = True, 1440     # starts a SAP job: at most once a day
-    tasks = (ReadTable, NotesDownload, StartAnalysis, JobStatus, FetchArchive)
+    tasks = (ReadTable, StartAnalysis, JobStatus, FetchArchive)
     extra_requirements = (
         TableReadable("CWBNTHEAD", guide="Allow reading CWBNTHEAD (SAP Notes header) for the RFC user."),
         TableReadable("CWBNTCUST", guide="Allow reading CWBNTCUST (note implementation status). Its field PRSTATUS is unverified; check in SE16."),
@@ -57,8 +59,14 @@ class SapReadinessCheck(Workflow):
         SettingPresent("default_variant", level="warn",
                        guide="Create a variant for RC_COLLECT_ANALYSIS_DATA in SA38 and enter its name as the default variant here."),
     )
-    binding_settings = (SettingSpec(key="default_variant", label="Default variant",
-                                    description="Used when the user gives no variant. Must exist for RC_COLLECT_ANALYSIS_DATA.", lookup=True),)
+    binding_settings = (
+        SettingSpec(key="default_variant", label="Default variant",
+                    description="Used when the user gives no variant. Must exist for RC_COLLECT_ANALYSIS_DATA.", lookup=True),
+        SettingSpec(key="prerequisite_notes", label="Prerequisite SAP Notes",
+                    description="Overrides the global readiness.prerequisite_notes list for this system only. "
+                                 "Same shape: {notes: [{number, conditional?, remark?}], require_implemented, "
+                                 "implementation_status: {table, field, implemented_values}}. Leave unset to use the global list."),
+    )
 
     @classmethod
     async def setting_options(cls, key, task_ctx):
@@ -68,7 +76,9 @@ class SapReadinessCheck(Workflow):
         return sorted({row["VARIANT"] for row in r.rows if row["VARIANT"]})
 
     async def run(self, ctx, data: ReadinessInput) -> ReadinessOutput:
-        cfg = await ctx.snapshot("notes_config", lambda: ctx.task_ctx.settings.get("readiness.prerequisite_notes"))
+        async def _load_cfg():
+            return ctx.task_ctx.binding.get("prerequisite_notes") or await ctx.task_ctx.settings.get("readiness.prerequisite_notes")
+        cfg = await ctx.snapshot("notes_config", _load_cfg)
         variant = data.variant_name or ctx.task_ctx.binding.get("default_variant")
         if not variant:
             raise WorkflowFailed("No variant given and no default variant is set up for this system.")
@@ -80,16 +90,8 @@ class SapReadinessCheck(Workflow):
         have = {row["NUMM"].lstrip("0") for row in head.rows}
         missing = [n for n in required if n not in have]
         if missing:
-            await ctx.task(NotesDownload, NotesDownloadIn(notes=missing))
-            poll = int(cfg["download_poll_seconds"])
-            try:
-                head = await ctx.wait(
-                    ReadTable, ReadTableIn(table="CWBNTHEAD", fields=["NUMM"], where=_in_list("NUMM", all_numbers)),
-                    until=lambda o: all(n in {r["NUMM"].lstrip("0") for r in o.rows} for n in missing),
-                    backoff=[[10 ** 9, poll]], max_wait=int(cfg["download_wait_seconds"]))
-            except WaitTimeout:
-                raise WorkflowFailed("Required SAP Notes still missing after waiting for the download: " + ", ".join(missing))
-            have = {row["NUMM"].lstrip("0") for row in head.rows}
+            raise WorkflowFailed("Required SAP Notes are missing; implement them in SNOTE, Sage does not download notes: "
+                                 + ", ".join(missing))
         impl = cfg["implementation_status"]
         status = {}
         if cfg.get("require_implemented"):

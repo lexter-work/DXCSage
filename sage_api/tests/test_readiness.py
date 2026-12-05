@@ -37,7 +37,6 @@ def sap_world(fake, *, missing=(), status_codes=("R", "F"), variants=("V1",)):
     fake.functions["ZFM_CHECK_JOB_STATUS"] = job_status
     fake.functions["ZFM_RC_START_ANALYSIS"] = lambda **p: {"REAL_JOBNAME": p["JOBNAME"], "JOBCOUNT": "01234567"}
     fake.functions["ZFM_RC_FETCH_ANALYSIS"] = lambda **p: {"FILENAME": "rc.zip", "ZIP_DATA": b"PK\x03\x04data"}
-    fake.functions["ZFM_RC_NOTES_DOWNLOAD"] = lambda **p: {"EV_SCHEDULE_ID": "S1", "EV_RUN_ID": "R1", "EV_JOB_COUNT": "01", "ET_RETURN": []}
 
 
 async def make_ctx(db, audit, rfc, settings_store, tmp_path, clock, binding=None):
@@ -71,26 +70,21 @@ async def test_happy_path_replays_without_rescheduling(db, audit, rfc, settings_
     assert all(n.present and n.implemented for n in out.notes if not n.conditional)
 
 
-async def test_missing_required_note_is_downloaded_then_proceeds(db, audit, rfc, settings_store, fake_rfc, tmp_path):
+async def test_missing_required_note_fails_before_scheduling(db, audit, rfc, settings_store, fake_rfc, tmp_path):
     sap_world(fake_rfc, missing=("2903677",))
-    orig = fake_rfc.functions["ZFM_RC_NOTES_DOWNLOAD"]
-
-    def dl(**p):                                                   # the download makes the note appear
-        fake_rfc.tables["CWBNTHEAD"].append({"NUMM": pad("2903677")})
-        fake_rfc.tables["CWBNTCUST"].append({"NUMM": pad("2903677"), "PRSTATUS": "E"})
-        return orig(**p)
-    fake_rfc.functions["ZFM_RC_NOTES_DOWNLOAD"] = dl
-    out = await drive(db, audit, rfc, settings_store, tmp_path, Clock(), ReadinessInput(system_name="TS3"))
-    assert fake_rfc.count("ZFM_RC_NOTES_DOWNLOAD") == 1 and out.final_status == "finished"
-
-
-async def test_note_never_arrives_fails_before_scheduling(db, audit, rfc, settings_store, fake_rfc, tmp_path):
-    sap_world(fake_rfc, missing=("2903677",))
-    await settings_store.set("readiness.prerequisite_notes", {**(await settings_store.get("readiness.prerequisite_notes")),
-                                                              "download_wait_seconds": 30, "download_poll_seconds": 10}, "t")
     with pytest.raises(WorkflowFailed, match="2903677"):
         await drive(db, audit, rfc, settings_store, tmp_path, Clock(), ReadinessInput(system_name="TS3"))
     assert fake_rfc.count("ZFM_RC_START_ANALYSIS") == 0
+
+
+async def test_system_specific_notes_override_the_global_list(db, audit, rfc, settings_store, fake_rfc, tmp_path):
+    """A system can require a different note list than the global default."""
+    sap_world(fake_rfc, missing=("2903677",))        # globally missing, but...
+    override = {"require_implemented": False, "implementation_status": {"table": "CWBNTCUST", "field": "PRSTATUS", "implemented_values": ["E"]},
+                "notes": [{"number": "1668882"}]}     # ...this system only requires a note that IS present
+    out = await drive(db, audit, rfc, settings_store, tmp_path, Clock(),
+                      ReadinessInput(system_name="TS3"), binding={"default_variant": "V1", "prerequisite_notes": override})
+    assert out.final_status == "finished"
 
 
 async def test_unknown_variant_and_no_variant_fail(db, audit, rfc, settings_store, fake_rfc, tmp_path):

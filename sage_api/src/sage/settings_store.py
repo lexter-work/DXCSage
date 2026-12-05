@@ -55,8 +55,6 @@ DEFAULTS: dict = {
         ],
     },
     "readiness.prerequisite_notes": {
-        "download_wait_seconds": 600,
-        "download_poll_seconds": 15,
         "require_implemented": True,
         "implementation_status": {"table": "CWBNTCUST", "field": "PRSTATUS", "implemented_values": ["E"]},
         "notes": [

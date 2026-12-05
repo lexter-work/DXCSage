@@ -32,7 +32,7 @@ async def test_only_lookup_settings_and_admins(client, fake_rfc):
     await setup(client)
     assert (await client.get(URL.replace("default_variant", "nope"))).status_code == 404
     flags = {s["key"]: s["lookup"] for w in (await client.get("/api/workflows")).json() for s in w["settings"]}
-    assert flags == {"default_variant": True}
+    assert flags == {"default_variant": True, "prerequisite_notes": False}
     await client.post("/api/users", json={"username": "bob", "password": "bob-password-1", "role": "user"})
     await client.post("/api/auth/logout")
     await client.post("/api/auth/login", json={"username": "bob", "password": "bob-password-1"})
