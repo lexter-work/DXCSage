@@ -130,6 +130,7 @@ td.num,th.num{text-align:right;font-family:var(--mono);font-variant-numeric:tabu
 .chip{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border:1px solid var(--line-2);border-radius:4px;font-size:12.5px;background:var(--panel);white-space:nowrap}
 .chip .k{color:var(--ink-2)}
 .msgs{flex:1;overflow:auto;padding:28px;display:flex;flex-direction:column;gap:20px}
+.msgs>*{flex-shrink:0}   /* the list scrolls: a card that clips its overflow must not be squeezed to fit */
 .request{display:flex;flex-direction:column;align-items:flex-end;gap:4px}
 .u{align-self:flex-end;max-width:min(560px,90%);background:var(--user-bg);color:var(--user-ink);padding:12px 16px;border-radius:12px 12px 2px 12px}
 .a{line-height:1.6}
