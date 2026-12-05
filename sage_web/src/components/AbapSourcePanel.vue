@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { copyText } from '../clipboard'
 
-const props = defineProps<{ label: string; text: string; filename: string; pasteInto?: string; fill?: boolean }>()
+const props = defineProps<{ label: string; text: string; filename: string; pasteInto?: string }>()
 
 function downloadSource() {
   const url = URL.createObjectURL(new Blob([props.text], { type: 'text/plain;charset=utf-8' }))
@@ -19,7 +19,7 @@ function downloadSource() {
 </script>
 
 <template>
-  <div class="source-panel" :class="{ fill }">
+  <div class="source-panel">
     <div class="source-header">
       <h3 class="source-heading">{{ label }}</h3>
       <div class="source-actions">
@@ -40,7 +40,4 @@ h3.source-heading { margin:0; font-size:14px; font-weight:650 }
 .source-actions { display:flex; flex-wrap:wrap; gap:8px }
 .source-target { margin:5px 0 6px }
 .source-panel pre { margin:0; max-height:480px }
-.source-header + pre { margin-top:6px }
-.source-panel.fill { display:flex; flex:1; flex-direction:column; min-height:0 }
-.source-panel.fill pre { flex:1; min-height:0; max-height:none; font-size:14px }
-</style>
+.source-header + pre { margin-top:6px }</style>

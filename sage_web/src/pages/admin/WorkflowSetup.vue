@@ -2,22 +2,11 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { get, post, put } from '../../api'
-import AbapSourcePanel from '../../components/AbapSourcePanel.vue'
 import StatusPill from '../../components/StatusPill.vue'
 import Icon from '../../components/Icon.vue'
-import Drawer from '../../components/Drawer.vue'
 import { toast } from '../../toast'
 import { workflowLabel } from '../../workflow-label'
 
-type SourcePart = { label: string; filename: string; code: string; where: string }
-const source = ref<{ name: string; parts: SourcePart[] } | null>(null)
-const sourceIndex = ref(0)
-const sourcePart = computed(() => source.value?.parts[sourceIndex.value])
-
-function openSource(name: string, parts: SourcePart[]) {
-  sourceIndex.value = 0
-  source.value = { name, parts }
-}
 const busy = ref<string | null>(null)
 
 const { name, systemId } = useRoute().params as { name: string; systemId: string }
@@ -208,16 +197,10 @@ onMounted(() => load().catch(toast))
             <span v-if="s.key && s.name !== s.key" class="x mono" style="font-size:12px">Object ID {{ s.key }}</span>
             <span class="x">{{ s.text }}</span>
             <span v-if="s.message" class="m">Last check: {{ s.message }}</span>
-            <span v-if="s.source_parts?.length" class="x">
-              <button type="button" class="btn sm" @click="openSource(s.name, s.source_parts)">ABAP source</button>
+            <span v-if="s.source" class="x">
+              <router-link class="text-link" :aria-label="`Setup Guide for ${s.name}`"
+                           :to="{ path: '/admin/abap', query: { object: s.source.replace('.txt', ''), system: systemId, tab: 'create' } }">Setup Guide</router-link>
             </span>
-            <details v-if="s.source_text">
-              <summary>Setup notes and examples</summary>
-              <ul v-if="s.source_parts?.length" class="source-targets">
-                <li v-for="part in s.source_parts" :key="part.filename"><strong>{{ part.label }}</strong> · {{ part.where }}</li>
-              </ul>
-              <pre class="guide-reference">{{ s.source_text }}</pre>
-            </details>
             <span v-if="s.kind === 'setting' && s.key && wf?.settings.length" class="x"><button class="btn sm" style="margin-top:6px" :disabled="mutating" @click="($refs['set_' + s.key] as any)?.[0]?.focus()">Set {{ s.key.replace(/_/g, ' ') }}</button></span>
           </div>
         </template>
@@ -274,17 +257,6 @@ onMounted(() => load().catch(toast))
           <div class="in" style="padding-top:8px"><span class="help">Run the health check to compare these with the RFC user and list everything that is missing.</span></div></div>
       </div>
     </div>
-
-    <Drawer :open="!!source" :title="source ? `ABAP source (${source.name})` : ''" mono view-only fill-body @close="source = null">
-      <label v-if="source && source.parts.length > 1" class="source-select lbl">
-        Source section
-        <select v-model="sourceIndex" class="field">
-          <option v-for="(part, index) in source.parts" :key="part.filename" :value="index">{{ part.label }}</option>
-        </select>
-      </label>
-      <AbapSourcePanel v-if="sourcePart" :key="sourcePart.filename" :label="sourcePart.label"
-                       :text="sourcePart.code" :filename="sourcePart.filename" fill />
-    </Drawer>
   </section>
 </template>
 
@@ -294,8 +266,8 @@ onMounted(() => load().catch(toast))
 }
 .guide-toolbar,.overview-head { justify-content:space-between }
 .guide-toolbar { margin-bottom:14px }
-.back-link { color:var(--accent); font-weight:600; text-decoration:none }
-.back-link:hover { text-decoration:underline }
+.back-link,.text-link { color:var(--accent); font-weight:600; text-decoration:none }
+.back-link:hover,.text-link:hover { text-decoration:underline }
 .guide-overview { padding:16px 18px; margin-bottom:16px }
 .overview-head { align-items:flex-start }
 .overview-head h2 { margin:0 0 3px; font-size:20px; letter-spacing:-.025em; overflow-wrap:anywhere }
@@ -312,9 +284,6 @@ onMounted(() => load().catch(toast))
 .req { padding:12px 16px; margin:0; border-radius:0; border-bottom:0 }
 .req .t { font-family:var(--sans); font-weight:600; overflow-wrap:anywhere }
 .req .x,.req .m { overflow-wrap:anywhere }
-.source-targets { margin:8px 0; padding-inline-start:20px; font-size:12.5px }
-.req .guide-reference { background:none; border:0; padding:0; white-space:pre-wrap; overflow-wrap:anywhere }
-.source-select { align-self:flex-start }
 @media (max-width:1000px) {
   .guide .gside { position:static }
 }

@@ -32,7 +32,7 @@ const systemId = ref<number | ''>(route.query.system ? Number(route.query.system
 const workflow = ref<string>(String(route.query.workflow ?? ''))
 const pick = ref<string>(String(route.query.object ?? ''))
 const TABS = [['flow', 'Process flow'], ['create', 'How to create it'], ['code', 'ABAP code']] as const
-const tab = ref<(typeof TABS)[number][0]>('flow')
+const tab = ref<(typeof TABS)[number][0]>(TABS.find(t => t[0] === route.query.tab)?.[0] ?? 'flow')
 const queryFor = (id: number | '') => id ? `?system_id=${id}` : ''
 const kindLabel = (object: AbapObject) => object.kind === 'function_group' ? 'Function group' : 'Function module'
 const filtered = computed(() => {
