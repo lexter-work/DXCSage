@@ -13,7 +13,7 @@ from sage.report import _cell, _is_container, _label, _Names, _Parts, _pairs, _p
 
 RED, AMBER, GREEN = "B3261E", "8A5A00", "1E6B34"
 TONES = {**dict.fromkeys(("CRITICAL", "ERROR", "FAILED", "FAIL", "HIGH", "POSSIBLE_HANG", "PROCESS_DEAD", "BLOCKED", "NOT READY", "MISSING", "NO", "NEW", "NOT UNINSTALLABLE"), RED),
-         **dict.fromkeys(("MEDIUM", "WARNING", "PENDING", "REVIEW", "UNKNOWN", "WAITING_INPUT", "OFFLINE", "NOT IMPLEMENTED", "NOT RUN", "PROTECTED"), AMBER),
+         **dict.fromkeys(("MEDIUM", "WARNING", "PENDING", "REVIEW", "UNKNOWN", "WAITING_INPUT", "OFFLINE", "NOT IMPLEMENTED", "NOT RUN", "PROTECTED", "NO CURRENT PATCH FOUND"), AMBER),
          **dict.fromkeys(("OK", "COMPLETED", "SUCCESS", "LOW", "DONE", "READY", "IMPLEMENTED", "REVIEWED", "YES", "RUNNING", "UNINSTALLABLE"), GREEN)}
 SEVERITY = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3}
 SHEET_HEAD = PatternFill("solid", fgColor="D9D9DE")
@@ -25,6 +25,10 @@ def tone_of(value, tone=None) -> str | None:
     if tone:
         return {"bad": RED, "warn": AMBER, "good": GREEN}[tone]
     return TONES.get(str(value).strip().upper())
+
+
+def _word(color: str | None) -> str | None:
+    return {RED: "bad", AMBER: "warn", GREEN: "good"}.get(color)
 
 
 def severity_key(s) -> int:
@@ -44,6 +48,9 @@ class Report:
         self.names = _Names(["Summary", "Input", "Other values"] + (["Analysis"] if meta.get("analysis") else []))
         self._items: list[tuple] = []
         self._used: set[str] = set()
+        self._tables: list[dict] = []
+        self._texts: list[dict] = []
+        self._hidden: set[str] = set()
 
     # ---- what the layout says ----
     def use(self, *keys: str):
@@ -56,10 +63,12 @@ class Report:
     def section(self, title: str):
         self._items.append(("section", title))
 
-    def bullets(self, title: str, items: list[str], tone: str | None = None, limit: int = 12):
-        """A short list on the Summary: the first `limit` items, then a count of the rest."""
+    def bullets(self, title: str, items: list[str], tone: str | None = None, limit: int = 12, view: bool = True):
+        """A short list on the Summary: the first `limit` items, then a count of the rest. view=False: only in the file."""
         if not items:
             return
+        if not view:
+            self._hidden.add(title)
         self.section(title)
         for x in items[:limit]:
             self._items.append(("bullet", x, tone))
@@ -68,6 +77,8 @@ class Report:
 
     def table(self, name: str, headers: list[str], rows: list[list], widths: list[int] | None = None, tone: tuple[str, ...] = (), empty: str = "Nothing to show."):
         """One sheet: a header row, then the rows. tone: names of the columns that hold a status word to colour."""
+        if rows:
+            self._tables.append({"name": name, "headers": headers, "rows": [[_cell(v) for v in row] for row in rows], "tone": tone})
         ws = self.wb.create_sheet(self.names.new(name))
         for j, h in enumerate(headers, 1):
             _put(ws, 1, j, h, bold=True)
@@ -93,6 +104,7 @@ class Report:
 
     def lines(self, name: str, text: str, title: str = "Text"):
         """A long text, one line per row, in a fixed-width font: a work order or a log excerpt."""
+        self._texts.append({"name": name, "title": title, "text": str(text)})
         ws = self.wb.create_sheet(self.names.new(name))
         _put(ws, 1, 1, title, bold=True)
         for i, line in enumerate(str(text).splitlines() or [""], 2):
@@ -103,6 +115,28 @@ class Report:
         ws.page_setup.orientation = "landscape"
         ws.page_setup.fitToWidth, ws.page_setup.fitToHeight = 1, 0
         ws.sheet_properties.pageSetUpPr.fitToPage = True
+
+    # ---- the chat ----
+    def view(self) -> dict:
+        """What the layout said, as data for the chat: the same facts and tables as the file, without columns that are empty."""
+        facts, notes, section = [], [], None
+        for it in self._items:
+            if it[0] == "section":
+                section = it[1]
+            elif it[0] == "fact":
+                facts.append({"label": it[1], "value": _cell(it[2]), "tone": _word(tone_of(it[2], it[3]))})
+            elif section not in self._hidden:
+                if not notes or notes[-1]["title"] != section:
+                    notes.append({"title": section, "items": [], "tone": it[2]})
+                notes[-1]["items"].append(it[1])
+        tables = []
+        for t in self._tables:
+            keep = [j for j in range(len(t["headers"])) if any(row[j] != "" for row in t["rows"])]
+            headers = [t["headers"][j] for j in keep]
+            rows = [[row[j] for j in keep] for row in t["rows"]]
+            tones = {str(i): [_word(tone_of(row[i])) for row in rows] for i, h in enumerate(headers) if h in t["tone"]}
+            tables.append({"name": t["name"], "headers": headers, "rows": rows, "tones": tones})
+        return {"facts": facts, "notes": notes, "tables": tables, "texts": self._texts}
 
     # ---- the file ----
     def _write_summary(self):

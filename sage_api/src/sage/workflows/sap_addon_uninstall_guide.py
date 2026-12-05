@@ -30,7 +30,7 @@ class AddonInput(SystemInput):
 
 class ComponentReport(BaseModel):
     component: str
-    category: str                    # not_installed | protected | uninstallable | not_uninstallable
+    category: str                    # not_installed | protected | uninstallable | not_uninstallable | no_patch
     release: str = ""
     current_patch: str = ""
     deinstall_plugin: str = ""
@@ -65,6 +65,10 @@ class AddonOutput(BaseModel):
 
 def _any(field, values):
     return " OR ".join(f"{field} = '{v}'" for v in values)
+
+
+def _category(patch: str, ok: bool) -> str:
+    return "uninstallable" if ok else "not_uninstallable" if patch else "no_patch"      # without a patch SAINT's answer is unknown
 
 
 def _verdict(patch: str, ok: bool) -> str:
@@ -114,11 +118,11 @@ class SapAddonUninstallGuide(Workflow):
     async def _list(self, ctx, installed: dict[str, str], prot: set[str]) -> AddonOutput:
         names = sorted(c for c in installed if c not in prot and COMPONENT_RE.fullmatch(c))      # the names go into a WHERE clause
         patches, allowed = await _patches(ctx, names, installed)
-        out = [ComponentReport(component=c, category="uninstallable" if patches[c] in allowed else "not_uninstallable", release=installed[c],
+        out = [ComponentReport(component=c, category=_category(patches[c], patches[c] in allowed), release=installed[c],
                                current_patch=patches[c], reason=_verdict(patches[c], patches[c] in allowed)) for c in names]
-        out.sort(key=lambda r: r.category != "uninstallable")
+        out.sort(key=lambda r: ("uninstallable", "not_uninstallable", "no_patch").index(r.category))
         return AddonOutput(system=ctx.task_ctx.system_label, components=out, listed_only=True,
-                           next_step=(f"Tell the user which components SAINT allows to uninstall. Ask which ones (up to {MAX_COMPONENTS}) need the full report, "
+                           next_step=(f"Tell the user which components SAINT allows to uninstall. `no_patch` means unknown, not refused. Ask which ones (up to {MAX_COMPONENTS}) need the full report, "
                                       "then call this workflow again with those `components`."),
                            note=(f"List of installed components only; {len(installed.keys() & prot)} protected core component(s) are left out. "
                                  "Objects, dependencies, risk and work orders are not checked."))
@@ -175,14 +179,14 @@ class SapAddonUninstallGuide(Workflow):
             if td.truncated:
                 factors.append("The object list was cut at the row cap, so the counts are a minimum.")
             out.append(ComponentReport(
-                component=c, category="uninstallable" if ok else "not_uninstallable", release=installed[c], current_patch=patches[c],
+                component=c, category=_category(patches[c], ok), release=installed[c], current_patch=patches[c],
                 deinstall_plugin=f"CL_{c}_DEINSTALL_PLUGIN" if f"CL_{c}_DEINSTALL_PLUGIN" in plugins else "",
                 objects_total=len(objs), objects_by_type=dict(Counter(o for o, _ in objs)), custom_objects=len(custom),
                 custom_sample=custom[:20], objects_truncated=td.truncated, risk=level, risk_factors=factors, reason=reason,
                 required_by=by, requires=needs, dependencies_checked=checked, classification=cls,
                 work_order=work_order(c, sid, installed[c], patches[c], ok, level, factors, len(custom), checked, by, needs,
                                       cls.category if cls else "", cls.reason if cls else "")))
-        open_ = [r.component for r in out if r.category in ("uninstallable", "not_uninstallable") and r.classification is None]
+        open_ = [r.component for r in out if r.category in ("uninstallable", "not_uninstallable", "no_patch") and r.classification is None]
         step = ("CLASSIFICATION NEEDED for: " + ", ".join(open_) + ". From the evidence in `components` (component name, release, object types, custom object sample, "
                 "installed components that require it) judge for each one a category: " + "; ".join(f"{k} = {v}" for k, v in CATEGORIES.items()) +
                 ". Give a confidence (high, medium, low) and a reason of one sentence. If the evidence is not enough, use unknown. Then call this workflow again with the "

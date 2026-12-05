@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { copyText } from '../clipboard'
 import type { Analysis } from '../messages'
 
 defineProps<{ analysis: Analysis }>()
@@ -15,6 +16,7 @@ const when = (iso: string) => new Date(iso).toLocaleString([], { day: '2-digit',
       <p v-else class="help">Done</p>
       <div class="text">{{ analysis.text }}</div>
       <p class="help">AI-generated. Verify before you act on it.</p>
+      <button type="button" class="btn sm copy" @click="copyText(analysis.text, 'Analysis')">Copy analysis</button>
     </template>
   </section>
 </template>
@@ -22,5 +24,6 @@ const when = (iso: string) => new Date(iso).toLocaleString([], { day: '2-digit',
 .analysis { display:grid; gap:6px; padding:10px 16px; border-top:1px solid var(--line) }
 header { display:flex; flex-wrap:wrap; gap:8px; align-items:baseline }
 p { margin:0 }
+.copy { justify-self:start }
 .text { white-space:pre-wrap; overflow-wrap:anywhere }
 </style>

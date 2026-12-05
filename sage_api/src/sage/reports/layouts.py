@@ -5,7 +5,7 @@ from collections import Counter
 
 from sage.reports.kit import Report, severity_key, yes_no
 
-CATEGORY = {"uninstallable": "Uninstallable", "not_uninstallable": "Not uninstallable", "protected": "Protected", "not_installed": "Not installed"}
+CATEGORY = {"uninstallable": "Uninstallable", "not_uninstallable": "Not uninstallable", "no_patch": "No current patch found", "protected": "Protected", "not_installed": "Not installed"}
 AI_CATEGORY = {"sap_core": "SAP core or technical base", "industry_solution": "SAP industry or line-of-business solution", "sap_optional": "Optional SAP add-on",
                "partner_or_customer": "Partner or customer add-on", "unknown": "Could not be told"}
 ACTION = {"add": "Add value", "remove": "Remove value", "modify": "Modify value", "remove_tcode": "Remove transaction code", "assign": "Assign", "unassign": "Unassign"}
@@ -273,17 +273,17 @@ def addon(r: Report):
     comps = _g(o, "components", [])
     count = Counter(c["category"] for c in comps)
     r.fact("System", o.get("system"))
-    for k in ("uninstallable", "not_uninstallable", "protected", "not_installed"):
+    for k in ("uninstallable", "not_uninstallable", "no_patch", "protected", "not_installed"):
         if count[k]:
             r.fact(CATEGORY[k], count[k], "good" if k == "uninstallable" else "bad" if k == "not_uninstallable" else None)
     high = [c["component"] for c in comps if c.get("risk") == "HIGH"]
     r.fact("High risk", _join(high) or "none", "bad" if high else "good")
-    r.bullets("Next step", [o["next_step"]] if o.get("next_step") else [], "warn")
+    r.bullets("Next step", [o["next_step"]] if o.get("next_step") else [], "warn", view=False)      # written for the model
     r.bullets("Note", [o["note"]] if o.get("note") else [])
     r.table("Components", ["Component", "Result", "Release", "Current patch", "Deinstall class", "Risk", "Repository objects", "Custom objects", "Required by", "Requires",
                            "Dependencies read", "AI category (judgment)", "Confidence", "AI reason", "Why"],
             [[c["component"], CATEGORY.get(c["category"], c["category"]).upper(), c.get("release", ""), c.get("current_patch", ""), c.get("deinstall_plugin", ""), c.get("risk", ""),
-              c.get("objects_total", 0), c.get("custom_objects", 0), _join(c.get("required_by")), _join(c.get("requires")), yes_no(c.get("dependencies_checked")),
+              c.get("objects_total"), c.get("custom_objects"), _join(c.get("required_by")), _join(c.get("requires")), "" if o.get("listed_only") else yes_no(c.get("dependencies_checked")),
               AI_CATEGORY.get((c.get("classification") or {}).get("category"), ""), (c.get("classification") or {}).get("confidence", ""), (c.get("classification") or {}).get("reason", ""),
               c.get("reason", "")] for c in comps],
             [16, 20, 10, 14, 30, 9, 12, 10, 24, 24, 12, 30, 11, 50, 60], tone=("Result", "Risk"))

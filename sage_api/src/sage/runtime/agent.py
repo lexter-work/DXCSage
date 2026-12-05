@@ -46,7 +46,8 @@ SYSTEM_PROMPT = ("You are DXC Sage, an assistant for SAP work. Use the provided 
                  "Run the review workflow first and show its findings. Call a change workflow only after the user has confirmed the exact list. "
                  "The user can download Excel templates from the Templates menu of the chat. "
                  "Every finished workflow call has an Excel report (its input, result and status) that the user downloads with the Download report button on the call card in the chat. "
-                 "When a result is long, or the user wants to keep or share it, tell them the report is there. You cannot attach, send or open it yourself.")
+                 "When a result is long, or the user wants to keep or share it, tell them the report is there. You cannot attach, send or open it yourself. "
+                 "The call card shows the result as tables, so do not repeat long lists of names: give counts and name only those that matter.")
 
 
 class AgentService:

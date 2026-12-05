@@ -5,9 +5,10 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, ValidationError
 
+from sage import chat_export
 from sage.deps import current_user
 from sage.models import chat_model
-from sage.reports import build as build_report
+from sage.reports import build as build_report, view
 from sage.runtime.queue import QueueError
 from sage.sap.excel_requests import KINDS, build_template
 from sage.uploads import UploadError
@@ -245,10 +246,8 @@ async def run_info(run_id: int, request: Request, user: dict = Depends(current_u
     return {"run": {k: run[k] for k in keep}, "tool_calls": calls}
 
 
-@router.get("/tool-calls/{call_id}/report.xlsx")
-async def report(call_id: int, request: Request, user: dict = Depends(current_user)):
-    """The final report of one finished workflow call, built from its stored input and output. Same access as the run: its owner or an admin."""
-    svc = _svc(request)
+async def _finished_call(svc, call_id, user):
+    """A finished workflow call with what a report needs. Same access as the run: its owner or an admin."""
     call = await svc.db.fetchone("SELECT * FROM tool_calls WHERE id=?", (call_id,))
     if not call:
         raise HTTPException(404, "not_found")
@@ -264,12 +263,35 @@ async def report(call_id: int, request: Request, user: dict = Depends(current_us
     meta = {"workflow": call["workflow"], "call_id": call_id, "run_id": run["id"], "status": call["status"], "started_at": call["started_at"], "ended_at": call["ended_at"],
             "system": f"{sys_['label']} ({sys_['sid']}, client {sys_['client']})" if sys_ else "", "requested_by": owner["username"] if owner else "",
             "analysis": json.loads(call["analysis"]) if call["analysis"] else None}
+    return call, run, meta, call_input if isinstance(call_input, dict) else {}
+
+
+@router.get("/tool-calls/{call_id}/view")
+async def report_view(call_id: int, request: Request, user: dict = Depends(current_user)):
+    """The facts and tables of the report, shown on the call card."""
+    call, _, meta, call_input = await _finished_call(_svc(request), call_id, user)
+    return await asyncio.to_thread(view, call["workflow"], meta, call_input, call["output"])
+
+
+@router.get("/tool-calls/{call_id}/report.xlsx")
+async def report(call_id: int, request: Request, user: dict = Depends(current_user)):
+    """The final report of one finished workflow call, built from its stored input and output."""
+    svc = _svc(request)
+    call, run, meta, call_input = await _finished_call(svc, call_id, user)
     await svc.audit.write("report.download", user["username"], run["id"], {"tool_call_id": call_id, "workflow": call["workflow"]})
-    report_bytes = await asyncio.to_thread(build_report, call["workflow"], meta,
-                                           call_input if isinstance(call_input, dict) else {}, call["output"])
+    report_bytes = await asyncio.to_thread(build_report, call["workflow"], meta, call_input, call["output"])
     return Response(report_bytes,
                     media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     headers={"Content-Disposition": f'attachment; filename="sage-{call["workflow"].replace("_", "-")}-{call_id}.xlsx"'})
+
+
+@router.get("/chats/{chat_id}/export.md")
+async def export_chat(chat_id: int, request: Request, user: dict = Depends(current_user)):
+    svc = _svc(request)
+    chat = await _own_chat(svc, chat_id, user)
+    text = await chat_export.markdown(svc.db, svc.systems, chat)
+    await svc.audit.write("chat.export", user["username"], detail={"chat_id": chat_id})
+    return Response(text, media_type="text/markdown; charset=utf-8", headers={"Content-Disposition": f'attachment; filename="sage-chat-{chat_id}.md"'})
 
 
 @router.post("/runs/{run_id}/cancel")

@@ -14,6 +14,8 @@ import { session } from '../session'
 import { starters, type Starter } from '../starters'
 import { thinkingPhrases } from '../thinking'
 import ThinkingLine from '../components/ThinkingLine.vue'
+import ResultTables from '../components/ResultTables.vue'
+import { copyText } from '../clipboard'
 
 const PROVIDER_NAMES: Record<string, string> = { anthropic: 'Claude', openai: 'GPT', bedrock: 'Claude (Bedrock)' }
 const pname = (p: string) => PROVIDER_NAMES[p] ?? p
@@ -419,6 +421,7 @@ onBeforeUnmount(() => { closeStream(); clearInterval(tick); window.removeEventLi
         <template v-if="current">
           <span v-if="chatModel?.model" class="chip"><span class="k">Model</span> {{ pname(chatModel.provider) }} · <span class="mono">{{ chatModel.model }}</span></span>
           <span v-if="activeRun" class="chip"><span class="k">Run</span> <span class="mono">#{{ activeRun }}</span></span>
+          <a v-if="current.id && items.length" class="btn sm download" :href="`api/chats/${current.id}/export.md`" download>Download chat</a>
         </template>
       </div>
 
@@ -439,7 +442,8 @@ onBeforeUnmount(() => { closeStream(); clearInterval(tick); window.removeEventLi
         <template v-for="(it, i) in visibleItems" :key="i + (showEarlier ? 0 : boundary?.index ?? 0)">
           <div v-if="it.kind === 'user'" class="request"><div class="u">{{ it.text }}</div>
             <button type="button" class="btn sm ghost" :disabled="!!activeRun || sending" aria-label="Retry this request" @click="retryItem(it)">Retry</button></div>
-          <div v-else-if="it.kind === 'assistant'" class="a"><div class="by"><span class="mk"><i /></span>Sage</div><p>{{ it.text }}</p></div>
+          <div v-else-if="it.kind === 'assistant'" class="a"><div class="by"><span class="mk"><i /></span>Sage</div><p>{{ it.text }}</p>
+            <button type="button" class="btn sm ghost" aria-label="Copy this response" @click="copyText(it.text, 'Response')">Copy</button></div>
           <div v-else-if="it.kind === 'ended'" class="callout ended" :class="{ failed: it.status === 'failed' }" role="status">
             <div><b>{{ it.status === 'failed' ? 'This request failed' : 'This request was stopped' }}</b><p v-if="it.reason">{{ it.reason }}</p></div>
           </div>
@@ -485,11 +489,12 @@ onBeforeUnmount(() => { closeStream(); clearInterval(tick); window.removeEventLi
               </li>
             </ol>
             <p v-else-if="it.status === 'running'" class="d0 muted">Starting the workflow.</p>
+            <ResultTables v-if="it.callId && it.status === 'ok'" :key="it.callId" :call-id="it.callId" />
             <AnalysisBlock v-if="analysisOf(it)" :analysis="analysisOf(it)!" />
             <div v-if="it.callId && (it.status === 'ok' || it.status === 'error')" class="rowx" style="padding:0 16px 10px"><a class="btn sm" :href="`api/tool-calls/${it.callId}/report.xlsx`" download>Download report (.xlsx)</a><span class="help">Input, result and status of this call.</span></div>
             <div v-if="it.command && it.status !== 'running' && it.status !== 'waiting'" class="rowx" style="padding:0 16px 10px"><button type="button" class="btn sm" :disabled="!!activeRun || sending" :aria-label="`Retry /${it.name}`" @click="retryItem(it)">Retry</button></div>
             <details class="io"><summary><Icon name="chev" />Input sent to the workflow</summary><pre>{{ JSON.stringify(it.input, null, 2) }}</pre></details>
-            <details v-if="it.output" class="io" :open="it.command || undefined"><summary><Icon name="chev" />{{ it.command ? (it.isError ? 'Command error' : 'Command result') : (it.isError ? 'Error returned to the model' : 'Result returned to the model') }}</summary><pre>{{ it.output }}</pre></details>
+            <details v-if="it.output" class="io" :open="(it.command && it.isError) || undefined"><summary><Icon name="chev" />{{ it.command ? (it.isError ? 'Command error' : 'Command result') : (it.isError ? 'Error returned to the model' : 'Result returned to the model') }}</summary><pre>{{ it.output }}</pre></details>
           </article>
         </template>
         <ThinkingLine v-if="activeRun" :phrases="thinkingPhrases(items)" />

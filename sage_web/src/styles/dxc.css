@@ -575,3 +575,5 @@ tbody tr.click:focus-visible td{background:var(--sunken)}
 .stack ol li{display:flex;justify-content:space-between;gap:14px}
 .stack ol li .t{font-weight:400;color:var(--ink-2)}
 .stack ol li.err .t,.stack ol li.err .r{color:var(--red)}
+.convhead .download{margin-left:auto}
+.msgs .a>.btn{margin-top:4px}

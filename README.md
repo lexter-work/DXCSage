@@ -61,6 +61,9 @@ For `sap_user_role_review`, `sap_user_role_change`, `sap_role_auth_review` and `
 ## Chats and their names
 **New chat** only opens an empty page with a greeting and starter cards for the main workflows enabled on a system (a card fills the message box and sends nothing): the chat is created when the first request or slash command is sent, and the list shows only chats that have a message. A chat started with a request gets a name from its text at once, and a few seconds later the chat model replaces it with a short one (one extra model call per chat, which sends the first message to the model; its tokens are written to the audit log as `chat.name`). A chat started with a slash command is named after the command and system, without a model call. Attaching a file before the first message creates the chat early, still unlisted.
 
+## Results, copy and download
+A finished workflow call shows the facts and tables of its Excel report on the card (filter, copy as tab-separated text, work orders as text); this uses no model tokens. Every answer and analysis has a copy button. **Download chat** saves your chat as one Markdown file with requests, answers, result tables and analyses; the download is audited as `chat.export`.
+
 ## Stop and queue
 While a run is active, **Stop** cancels it and **Enter** adds the next request or slash command to the queue of that chat. The queue is stored on the server, so it survives a page reload and a restart, and holds at most 20 requests. The next one starts when a run ends well. A run that fails or is stopped pauses the queue until **Resume**. **Run now** stops the current run and starts that request; if the current run changes SAP, it asks first. A queued command gets its checks when it starts. Stop is cooperative: a streaming answer ends at once, an SAP call already running finishes first, and a background job already started on SAP keeps running there.
 
