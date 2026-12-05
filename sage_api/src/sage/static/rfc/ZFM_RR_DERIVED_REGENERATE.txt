@@ -37,7 +37,7 @@
 * >>> BEGIN STEP 3 of 4: Function module ZFM_RR_DERIVED_REGENERATE
 *     1. SE37 -> create ZFM_RR_DERIVED_REGENERATE in function group ZFG_DXCSAGE
 *     2. Attributes tab: Remote-Enabled Module
-*     3. Import/Export tabs: use the Interface table in ABAP Objects.
+*     3. Import/Export tabs: copy them from Properties in ABAP Objects.
 *        Tick Pass Value on every parameter.
 *     4. Source Code tab: paste Function module body from the ABAP source
 *        drawer below the FUNCTION line in SE37, then activate.

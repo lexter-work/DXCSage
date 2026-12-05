@@ -1,7 +1,7 @@
 ZFM_RR_ORG_LEVEL_CHANGE - change organization-level values of a PFCG role (DRAFT, not run on any system)
 
 Create the structure ZROLE_ORG_VALUE (VARBL CHAR 10, LOW CHAR 40, HIGH CHAR 40), then the function module in function group ZFG_DXCSAGE
-(remote-enabled, every parameter pass by value) with the interface of the ABAP objects page, and paste the code below the FUNCTION line.
+(remote-enabled, every parameter pass by value) with the parameters under Properties in ABAP Objects, and paste the code below the FUNCTION line.
 
 ---- function module body ----
 ```abap

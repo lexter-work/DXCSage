@@ -11,6 +11,7 @@ GROUP = "ZFG_DXCSAGE"
 
 _REMOTE = "Attributes tab: set Processing type to Remote-Enabled Module."
 _BY_VALUE = "Tick Pass Value on every parameter: RFC cannot pass a reference across the network."
+_ENTER = "Under Properties, copy each tab (Import, Export, Changing, Tables, Exceptions) into the same tab in SE37."
 
 
 def _gui(typ, tcode, text):
@@ -65,15 +66,83 @@ def _fm_steps(oid, include_step=None):
     steps += [
         {"title": f"Create the function module {oid}",
          "text": f"SE37 > {oid}, function group {GROUP}, short text: {_text(oid)}. {_REMOTE}"},
-        {"title": "Define the interface", "text": f"Enter the parameters from the Interface tab on the Import, Export and Exceptions tabs. {_BY_VALUE}"},
+        {"title": "Define the interface", "text": f"{_ENTER} {_BY_VALUE}"},
         {"title": "Paste the code and activate",
          "text": "Paste only the code from the Function module body part, below the generated FUNCTION line, then activate."},
     ]
     return steps
 
 
-def _p(name, typ, optional=False, note=""):
-    return {"name": name, "type": typ, "optional": optional, "note": note}
+def _p(name, typ, optional=False, note="", default="", typing="TYPE"):
+    return {"name": name, "typing": typing, "type": typ, "default": default,
+            "optional": optional or bool(default), "note": note}
+
+
+def _table(name, typ, optional=False, note="", typing="LIKE"):
+    """A Tables tab parameter. LIKE takes a structure, TYPE takes a table type."""
+    return _p(name, typ, optional, note, typing=typing)
+
+
+# The short text to type next to each parameter and exception in SE37.
+PARAM_TEXT = {
+    "JOBNAME": "Name of the background job",
+    "JOBCOUNT": "ID number of the background job",
+    "REAL_JOBNAME": "Name of the job that was created",
+    "VARIANT": "Variant of the report",
+    "STATUS": "Status character of the job",
+    "FILENAME": "File name of the analysis archive",
+    "ZIP_DATA": "Content of the analysis ZIP",
+    "IT_NOTES": "SAP Notes to download",
+    "IV_DESCRIPTION": "Description of the download",
+    "EV_SCHEDULE_ID": "ID of the download schedule",
+    "EV_RUN_ID": "ID of the download run",
+    "EV_JOB_COUNT": "ID number of the download job",
+    "ET_RETURN": "Return messages",
+    "SPOOLNUM": "Spool request number",
+    "LISTLINES": "Text lines of the spool",
+    "ACTIVITY_GROUP": "Role to change",
+    "AUTHORIZATION_VALUES": "Authorization values to add",
+    "AUTHORIZATION_VALUES_DELETE": "Authorization values to remove",
+    "ORG_VALUES": "Organization values to add",
+    "ORG_VALUES_DELETE": "Organization values to remove",
+    "ROLE_BACKUP": "Snapshot of the role before the change",
+    "RETURN": "Messages of the profile generator",
+    "IV_ROLE_NAME": "Role name",
+    "IV_TCODE": "Transaction code to remove",
+    "IV_TEST_RUN": "X = test run, change nothing",
+    "IV_REQUEST": "Transport request",
+    "EV_RETURN_TYPE": "Result type: S, W or E",
+    "EV_RETURN_MSG": "Result message",
+    "EV_TRANSPORT": "Transport request that was used",
+    "EV_REMOVED_COUNT": "Number of values removed",
+    "IV_FUNCNAME": "Function module to scan",
+    "IV_MODE": "Scan mode: S = static",
+    "IV_MAX_DEPTH": "How deep to follow calls",
+    "IV_INCL_STANDARD": "Include standard SAP callees",
+    "IV_TRACE_USER": "User for a trace (not used yet)",
+    "EV_JSON": "Result as JSON",
+}
+EXCEPTION_TEXT = {
+    "JOB_OPEN_FAILED": "JOB_OPEN failed",
+    "JOB_SUBMIT_FAILED": "JOB_SUBMIT failed",
+    "JOB_CLOSE_FAILED": "JOB_CLOSE failed",
+    "NO_AUTHORIZATION": "Authorization check failed",
+    "JOB_NOT_FOUND": "Background job not found",
+    "ARCHIVE_NOT_FOUND": "No finished analysis archive",
+    "ARCHIVE_BUILD_NOT_IMPLEMENTED": "Archive build not implemented (old)",
+    "NO_SPOOL_FOUND": "The job has no spool lines",
+    "SPOOL_READ_FAILED": "The spool could not be read",
+    "ROLE_NOT_FOUND": "Role does not exist",
+    "UPDATE_FAILED": "The role could not be saved",
+    "PROFILE_GENERATION_FAILED": "Changed, but the profile was not generated",
+    "ROLE_LOCKED": "Role is locked by another user",
+    "BACKUP_FAILED": "The role could not be backed up",
+    "OBJECT_NOT_ON_ROLE": "Authorization object is not on the role",
+    "FIELD_NOT_ON_AUTH": "Field is not part of the authorization",
+    "VALUE_NOT_FOUND": "Value to delete was not found",
+    "VALUE_ALREADY_EXISTS": "Value to add already exists",
+    "ORG_LEVEL_NOT_ON_ROLE": "Organization level is not on the role",
+}
 
 
 CATALOG: dict[str, dict] = {
@@ -154,7 +223,7 @@ CATALOG: dict[str, dict] = {
         ],
         "interface": {
             "importing": [_p("JOBNAME", "BTCJOB"), _p("JOBCOUNT", "BTCJOBCNT")],
-            "exporting": [_p("FILENAME", "STRING", True), _p("ZIP_DATA", "XSTRING", True, "Use the Export tab, not Tables: XSTRING is not a flat type.")],
+            "exporting": [_p("FILENAME", "STRING", True), _p("ZIP_DATA", "XSTRING", True, "Export tab, not Tables: XSTRING is not a flat type.")],
             "exceptions": ["ARCHIVE_NOT_FOUND", "ARCHIVE_BUILD_NOT_IMPLEMENTED (old, no longer raised)", "NO_AUTHORIZATION (only if you add a check)"],
         },
         "create": _fm_steps("ZFM_RC_FETCH_ANALYSIS"),
@@ -185,7 +254,7 @@ CATALOG: dict[str, dict] = {
             {"title": "Create the include for the local class", "text": f"Create include LZFG_DXCSAGERCC (short text: {_text('LZFG_DXCSAGERCC')}) and add INCLUDE LZFG_DXCSAGERCC. to the main program of {GROUP}, next to the other class includes. Skip this when the include exists."},
             {"title": "Paste the local class and activate", "text": "Paste the Local class part into LZFG_DXCSAGERCC, then activate. A local class needs no class text elements."},
             {"title": "Create the function module ZFM_RC_NOTES_DOWNLOAD", "text": f"SE37, function group {GROUP}. Short text: {_text('ZFM_RC_NOTES_DOWNLOAD')}. {_REMOTE}"},
-            {"title": "Define the interface", "text": f"Use the Interface tab. {_BY_VALUE}"},
+            {"title": "Define the interface", "text": f"{_ENTER} {_BY_VALUE}"},
             {"title": "Paste the body and activate", "text": "Keep the body to these few lines. A longer single-module version once failed the syntax check on one system, so the logic stays in the class."},
         ],
         "parts": [
@@ -210,7 +279,7 @@ CATALOG: dict[str, dict] = {
             {"title": "The report checks more inside the job", "text": "PROFGEN_CORR_REPORT_2 checks S_USER_AGR (ACTVT 03) itself. Without it the job finishes with no result list, and the job log in SM37 says the user is not authorized for PFCG. S_BTCH_ADM (BTCADMIN = Y) is also checked inside JOB_OPEN and JOB_CLOSE."},
         ],
         "interface": {
-            "importing": [_p("JOBNAME", "BTCJOB"), _p("VARIANT", "RALDB-VARIANT", True, "Default ' '. Blank runs all roles.")],
+            "importing": [_p("JOBNAME", "BTCJOB"), _p("VARIANT", "RALDB-VARIANT", True, "Blank runs all roles.", "' '")],
             "exporting": [_p("REAL_JOBNAME", "BTCJOB", True), _p("JOBCOUNT", "BTCJOBCNT", True)],
             "exceptions": ["JOB_OPEN_FAILED", "JOB_SUBMIT_FAILED", "JOB_CLOSE_FAILED", "NO_AUTHORIZATION"],
         },
@@ -235,8 +304,8 @@ CATALOG: dict[str, dict] = {
         ],
         "interface": {
             "importing": [_p("JOBNAME", "BTCJOB"), _p("JOBCOUNT", "BTCJOBCNT")],
-            "exporting": [_p("SPOOLNUM", "TSP01-RQIDENT", True),
-                          _p("LISTLINES", "SOLI_TAB", False, "Define it on the Tables tab, not Export. STRING tables are not allowed in RFC, and local types are not accepted. SOLI_TAB is a standard flat table type with 255-character lines.")],
+            "exporting": [_p("SPOOLNUM", "TSP01-RQIDENT", True)],
+            "tables": [_table("LISTLINES", "SOLI_TAB", note="STRING tables are not allowed in RFC, and local types are not accepted. SOLI_TAB is a standard flat table type with 255-character lines.", typing="TYPE")],
             "exceptions": ["JOB_NOT_FOUND", "NO_SPOOL_FOUND", "SPOOL_READ_FAILED"],
         },
         "create": _fm_steps("ZFM_RR_TC_OBS_FETCH"),
@@ -264,11 +333,12 @@ CATALOG: dict[str, dict] = {
         ],
         "interface": {
             "importing": [_p("ACTIVITY_GROUP", "AGR_NAME")],
-            "exporting": [
-                _p("AUTHORIZATION_VALUES", "ZROLE_AUTH_VALUE", True, "Tables tab. Values to add."),
-                _p("AUTHORIZATION_VALUES_DELETE", "ZROLE_AUTH_VALUE", True, "Tables tab. Values to remove."),
-                _p("ROLE_BACKUP", "TRTAB", True, "Tables tab. Snapshot made by PRGN_DOWNLOAD_AGR."),
-                _p("RETURN", "BAPIRET2", True, "Tables tab. Generator messages on failure."),
+            "exporting": [],
+            "tables": [
+                _table("AUTHORIZATION_VALUES", "ZROLE_AUTH_VALUE", True),
+                _table("AUTHORIZATION_VALUES_DELETE", "ZROLE_AUTH_VALUE", True),
+                _table("ROLE_BACKUP", "TRTAB", True, "Made by PRGN_DOWNLOAD_AGR."),
+                _table("RETURN", "BAPIRET2", True, "Filled on failure."),
             ],
             "exceptions": ["ROLE_NOT_FOUND", "UPDATE_FAILED", "NO_AUTHORIZATION", "PROFILE_GENERATION_FAILED", "ROLE_LOCKED", "BACKUP_FAILED",
                            "OBJECT_NOT_ON_ROLE", "FIELD_NOT_ON_AUTH", "VALUE_NOT_FOUND", "VALUE_ALREADY_EXISTS"],
@@ -301,11 +371,12 @@ CATALOG: dict[str, dict] = {
         ],
         "interface": {
             "importing": [_p("ACTIVITY_GROUP", "AGR_NAME")],
-            "exporting": [
-                _p("ORG_VALUES", "ZROLE_ORG_VALUE", True, "Tables tab. Values to add."),
-                _p("ORG_VALUES_DELETE", "ZROLE_ORG_VALUE", True, "Tables tab. Values to remove."),
-                _p("ROLE_BACKUP", "TRTAB", True, "Tables tab. Snapshot made by PRGN_DOWNLOAD_AGR."),
-                _p("RETURN", "BAPIRET2", True, "Tables tab. Generator messages on failure."),
+            "exporting": [],
+            "tables": [
+                _table("ORG_VALUES", "ZROLE_ORG_VALUE", True),
+                _table("ORG_VALUES_DELETE", "ZROLE_ORG_VALUE", True),
+                _table("ROLE_BACKUP", "TRTAB", True, "Made by PRGN_DOWNLOAD_AGR."),
+                _table("RETURN", "BAPIRET2", True, "Filled on failure."),
             ],
             "exceptions": ["ROLE_NOT_FOUND", "UPDATE_FAILED", "NO_AUTHORIZATION", "PROFILE_GENERATION_FAILED", "ROLE_LOCKED", "BACKUP_FAILED",
                            "ORG_LEVEL_NOT_ON_ROLE", "VALUE_NOT_FOUND", "VALUE_ALREADY_EXISTS"],
@@ -335,7 +406,7 @@ CATALOG: dict[str, dict] = {
             {"title": "Return a result type", "text": "EV_RETURN_TYPE: S removed; W not found anywhere, or removed but still granted by a pattern such as SE*; E failed (running again is safe). EV_REMOVED_COUNT is the number of values removed."},
         ],
         "interface": {
-            "importing": [_p("IV_ROLE_NAME", "AGR_NAME"), _p("IV_TCODE", "SYTCODE"), _p("IV_TEST_RUN", "CHAR1", True, "Default space."), _p("IV_REQUEST", "TRKORR", True)],
+            "importing": [_p("IV_ROLE_NAME", "AGR_NAME"), _p("IV_TCODE", "SYTCODE"), _p("IV_TEST_RUN", "CHAR1", default="SPACE"), _p("IV_REQUEST", "TRKORR", True)],
             "exporting": [_p("EV_RETURN_TYPE", "BAPI_MTYPE"), _p("EV_RETURN_MSG", "BAPI_MSG"), _p("EV_TRANSPORT", "TRKORR"), _p("EV_REMOVED_COUNT", "INT4"), _p("ET_RETURN", "BAPIRET2_T")],
             "exceptions": [],
         },
@@ -344,7 +415,7 @@ CATALOG: dict[str, dict] = {
             {"title": "Create the include for the local classes", "text": f"Create include LZFG_DXCSAGERRC (short text: {_text('LZFG_DXCSAGERRC')}) in {GROUP} and paste the Local classes part into it. It holds lcx_rr_error, lcl_rr_derived_regen and lcl_rr_tcode_removal."},
             {"title": "Add one INCLUDE line to the top include", "text": f"In LZFG_DXCSAGETOP add: INCLUDE lzfg_dxcsagerrc. Then activate the function group. A syntax error in the include shows up here."},
             {"title": "Create the function module ZFM_RR_TCODE_REMOVE", "text": f"SE37, function group {GROUP}. Short text: {_text('ZFM_RR_TCODE_REMOVE')}. {_REMOTE}"},
-            {"title": "Define the interface", "text": f"Use the Interface tab. {_BY_VALUE} The module has no classic exceptions, because pyrfc would turn them into one error for the whole call."},
+            {"title": "Define the interface", "text": f"{_ENTER} {_BY_VALUE} The module has no classic exceptions, because pyrfc would turn them into one error for the whole call."},
             {"title": "Paste the body and activate", "text": "Paste the Function module body part and activate."},
         ],
         "parts": [
@@ -369,14 +440,14 @@ CATALOG: dict[str, dict] = {
             {"title": "Return a result type", "text": "S: all children done. W: the role has no derived roles. E: invalid, not authorized, or any child failed. W is never returned after a partial failure."},
         ],
         "interface": {
-            "importing": [_p("IV_ROLE_NAME", "AGR_NAME"), _p("IV_TEST_RUN", "CHAR1", True, "Default space."), _p("IV_REQUEST", "TRKORR", True)],
+            "importing": [_p("IV_ROLE_NAME", "AGR_NAME"), _p("IV_TEST_RUN", "CHAR1", default="SPACE"), _p("IV_REQUEST", "TRKORR", True)],
             "exporting": [_p("EV_RETURN_TYPE", "BAPI_MTYPE"), _p("EV_RETURN_MSG", "BAPI_MSG"), _p("EV_TRANSPORT", "TRKORR"), _p("ET_RETURN", "BAPIRET2_T")],
             "exceptions": [],
         },
         "create": [
             {"title": "Create the local classes first", "text": "The classes are shared with ZFM_RR_TCODE_REMOVE. If you did not create include LZFG_DXCSAGERRC yet, follow the steps of that function module first."},
             {"title": "Create the function module ZFM_RR_DERIVED_REGENERATE", "text": f"SE37, function group {GROUP}. Short text: {_text('ZFM_RR_DERIVED_REGENERATE')}. {_REMOTE}"},
-            {"title": "Define the interface", "text": f"Use the Interface tab. {_BY_VALUE} No classic exceptions."},
+            {"title": "Define the interface", "text": f"{_ENTER} {_BY_VALUE} No classic exceptions."},
             {"title": "Paste the body and activate", "text": "Paste the Function module body part and activate."},
         ],
         "parts": [
@@ -403,7 +474,7 @@ CATALOG: dict[str, dict] = {
             {"title": "Return JSON", "text": "EV_JSON holds the rows and the unresolved list. Sage reads it to build the authorization table."},
         ],
         "interface": {
-            "importing": [_p("IV_FUNCNAME", "RS38L_FNAM"), _p("IV_MODE", "CHAR1", False, "Default 'S'."), _p("IV_MAX_DEPTH", "I", False, "Default 3."),
+            "importing": [_p("IV_FUNCNAME", "RS38L_FNAM"), _p("IV_MODE", "CHAR1", default="'S'"), _p("IV_MAX_DEPTH", "I", default="3"),
                           _p("IV_INCL_STANDARD", "CHAR1", True), _p("IV_TRACE_USER", "SYUNAME", True)],
             "exporting": [_p("EV_JSON", "STRING"), _p("ET_RETURN", "BAPIRET2_T")],
             "exceptions": [],
@@ -413,7 +484,7 @@ CATALOG: dict[str, dict] = {
             {"title": "Create the include for the local class", "text": f"Create include LZFG_DXCSAGESYC (short text: {_text('LZFG_DXCSAGESYC')}) and add INCLUDE LZFG_DXCSAGESYC. to the main program of {GROUP}, next to the other class includes. It does not depend on them."},
             {"title": "Paste the local class and activate", "text": "Paste the Local class part into LZFG_DXCSAGESYC, then activate. Expect to fix small syntax or typing issues on the first activation."},
             {"title": "Create the function module ZFM_AUTH_REQ_LIST", "text": f"SE37, function group {GROUP}. Short text: {_text('ZFM_AUTH_REQ_LIST')}. {_REMOTE}"},
-            {"title": "Define the interface", "text": f"Use the Interface tab. {_BY_VALUE}"},
+            {"title": "Define the interface", "text": f"{_ENTER} {_BY_VALUE}"},
             {"title": "Paste the body and activate", "text": "Then test it on ZFM_CHECK_JOB_STATUS: expect the three S_RFC rows only."},
         ],
         "parts": [
@@ -452,6 +523,23 @@ def catalog_list(workflows, names: dict[str, str] | None = None) -> list[dict]:
              "used_by": _used_by(workflows, i)} for i in ids]
 
 
+def _se37(oid: str, doc: dict) -> dict:
+    """What to enter on each tab of SE37 (a function group only has attributes)."""
+    group = [{"label": "Function group", "value": GROUP}, {"label": "Function group short text", "value": _text(GROUP)}]
+    if doc["kind"] == "function_group":
+        return {"attributes": group}
+    interface = doc["interface"]
+    attributes = [{"label": "Function module", "value": oid}, *group,
+                  {"label": "Short text", "value": _text(oid)}, {"label": "Processing type", "value": "Remote-Enabled Module"}]
+    tabs = {tab: [{**p, "pass_value": tab != "tables", "short_text": PARAM_TEXT[p["name"]]} for p in interface.get(key, [])]
+            for tab, key in (("import", "importing"), ("export", "exporting"), ("changing", "changing"), ("tables", "tables"))}
+    exceptions = []
+    for entry in interface["exceptions"]:
+        name, _, note = entry.partition(" (")
+        exceptions.append({"name": name, "short_text": EXCEPTION_TEXT[name], "note": note.removesuffix(")")})
+    return {"attributes": attributes, **tabs, "exceptions": exceptions}
+
+
 def object_doc(oid: str, workflows, names: dict[str, str] | None = None) -> dict | None:
     doc = CATALOG.get(oid)
     if doc is None:
@@ -475,7 +563,7 @@ def object_doc(oid: str, workflows, names: dict[str, str] | None = None) -> dict
 
     created = dict.fromkeys([GROUP, *_ALSO_CREATES.get(oid, []), oid])
     gui = [{"name": i, **SAP_GUI[i]} for i in created]
-    out = walk({**{k: v for k, v in doc.items() if k != "parts"}, "sap_gui": gui})
+    out = walk({**{k: v for k, v in doc.items() if k not in ("parts", "interface")}, "sap_gui": gui, "se37": _se37(oid, doc)})
     out["parts"] = source_parts(oid, sub)
     out.update(object_id=oid, name=names.get(oid, oid), used_by=_used_by(workflows, oid))
     return out

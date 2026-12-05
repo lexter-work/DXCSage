@@ -12,11 +12,13 @@ import { workflowLabel } from '../../workflow-label'
 type System = { id: number; label: string; sid: string; status: string }
 type AbapObject = { object_id: string; name: string; kind: string; used_by: string[]; title: string; summary?: string }
 type Step = { title: string; text: string }
-type Parameter = { name: string; type: string; optional?: boolean; note?: string }
+type Row = { name: string; typing?: string; type?: string; default?: string; optional?: boolean; pass_value?: boolean; short_text: string; note: string }
+type ParamTab = 'import' | 'export' | 'changing' | 'tables' | 'exceptions'
+type Se37 = { attributes: { label: string; value: string }[] } & Partial<Record<ParamTab, Row[]>>
 type AbapDoc = AbapObject & {
   flow: Step[]; create: Step[]; notes: string[]
   sap_gui: { name: string; type: string; transaction: string; short_text: string }[]
-  interface?: { importing: Parameter[]; exporting: Parameter[]; exceptions: string[] }
+  se37: Se37
   parts: { label: string; where: string; code: string }[]
 }
 
@@ -31,8 +33,20 @@ const docFailed = ref(false)
 const systemId = ref<number | ''>(route.query.system ? Number(route.query.system) : '')
 const workflow = ref<string>(String(route.query.workflow ?? ''))
 const pick = ref<string>(String(route.query.object ?? ''))
-const TABS = [['flow', 'Process flow'], ['create', 'How to create it'], ['code', 'ABAP code']] as const
-const tab = ref<(typeof TABS)[number][0]>(TABS.find(t => t[0] === route.query.tab)?.[0] ?? 'flow')
+const TABS = [['properties', 'Properties'], ['code', 'ABAP code'], ['flow', 'Process flow']] as const
+const tab = ref<string>('properties')
+const SECTIONS = [['guide', 'Creation guide'], ['attributes', 'Attributes'], ['import', 'Import'], ['export', 'Export'],
+  ['changing', 'Changing'], ['tables', 'Tables'], ['exceptions', 'Exceptions'], ['source', 'Source code']] as const
+const section = ref<string>('guide')
+// Columns in the order SE37 shows them. Long Text is a button there, so it has no column here.
+const COLUMNS: Record<ParamTab, [keyof Row, string][]> = {
+  import: [['name', 'Parameter name'], ['typing', 'Typing'], ['type', 'Associated type'], ['default', 'Default value'], ['optional', 'Optional'], ['pass_value', 'Pass by value'], ['short_text', 'Short text']],
+  export: [['name', 'Parameter name'], ['typing', 'Typing'], ['type', 'Associated type'], ['pass_value', 'Pass by value'], ['short_text', 'Short text']],
+  changing: [['name', 'Parameter name'], ['typing', 'Typing'], ['type', 'Associated type'], ['default', 'Default value'], ['optional', 'Optional'], ['pass_value', 'Pass by value'], ['short_text', 'Short text']],
+  tables: [['name', 'Parameter name'], ['typing', 'Typing'], ['type', 'Associated type'], ['optional', 'Optional'], ['short_text', 'Short text']],
+  exceptions: [['name', 'Exception'], ['short_text', 'Short text']],
+}
+const cell = (value: Row[keyof Row]) => typeof value === 'boolean' ? (value ? 'Yes' : 'No') : value || '—'
 const queryFor = (id: number | '') => id ? `?system_id=${id}` : ''
 const kindLabel = (object: AbapObject) => object.kind === 'function_group' ? 'Function group' : 'Function module'
 const filtered = computed(() => {
@@ -88,12 +102,19 @@ onMounted(async () => {
 })
 
 const code = computed(() => doc.value?.parts ?? [])
-function onKey(e: KeyboardEvent) {
-  const i = TABS.findIndex(t => t[0] === tab.value), d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0
+const source = computed(() => code.value.filter(part => part.label === 'Function module body'))
+const sections = computed(() => doc.value?.kind === 'function_group' ? SECTIONS.slice(0, 2) : SECTIONS)
+const shownSection = computed(() => sections.value.find(s => s[0] === section.value)?.[0] ?? 'guide')
+const paramTab = computed(() => shownSection.value in COLUMNS ? shownSection.value as ParamTab : null)
+const rows = computed(() => (paramTab.value && doc.value?.se37[paramTab.value]) || [])
+const filename = (label: string) => `${doc.value?.name}-${label.toLowerCase().replaceAll(' ', '-')}.abap`
+function onKey(e: KeyboardEvent, list: readonly (readonly [string, string])[], current: string, prefix: string, pick: (id: string) => void) {
+  const i = list.findIndex(t => t[0] === current), d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0
   if (!d) return
   e.preventDefault()
-  tab.value = TABS[(i + d + TABS.length) % TABS.length][0]
-  document.getElementById('tab-' + tab.value)?.focus()
+  const next = list[(i + d + list.length) % list.length][0]
+  pick(next)
+  document.getElementById(prefix + next)?.focus()
 }
 </script>
 <template>
@@ -140,8 +161,58 @@ function onKey(e: KeyboardEvent) {
           <div v-if="doc.name !== doc.object_id"><dt>Original ID</dt><dd class="mono">{{ doc.object_id }}</dd></div>
           <div><dt>Used by</dt><dd>{{ doc.used_by.length ? doc.used_by.map(workflowLabel).join(' · ') : 'No installed workflow' }}</dd></div>
         </dl>
-        <div class="object-tabs" role="tablist" aria-label="Documentation" @keydown="onKey">
+        <div class="object-tabs" role="tablist" aria-label="Documentation" @keydown="onKey($event, TABS, tab, 'tab-', id => tab = id)">
           <button v-for="t in TABS" :id="'tab-' + t[0]" :key="t[0]" role="tab" :aria-selected="tab === t[0]" :aria-controls="'pan-' + t[0]" :tabindex="tab === t[0] ? 0 : -1" @click="tab = t[0]">{{ t[1] }}</button>
+        </div>
+
+        <div v-show="tab === 'properties'" id="pan-properties" role="tabpanel" aria-labelledby="tab-properties">
+          <div class="object-tabs object-sections" role="tablist" aria-label="Properties" @keydown="onKey($event, sections, shownSection, 'sec-', id => section = id)">
+            <button v-for="s in sections" :id="'sec-' + s[0]" :key="s[0]" role="tab" :aria-selected="shownSection === s[0]" aria-controls="pan-section" :tabindex="shownSection === s[0] ? 0 : -1" @click="section = s[0]">{{ s[1] }}</button>
+          </div>
+          <div id="pan-section" role="tabpanel" :aria-labelledby="'sec-' + shownSection" class="object-body" tabindex="0">
+            <template v-if="shownSection === 'guide'">
+              <h3>Descriptions for SAP GUI</h3>
+              <ul class="gui-texts">
+                <li v-for="o in doc.sap_gui" :key="o.name">
+                  <p><strong class="mono">{{ o.name }}</strong> <small class="muted">{{ o.type }} · {{ o.transaction }}</small></p>
+                  <p>{{ o.short_text }}</p>
+                  <button type="button" class="btn sm" :aria-label="`Copy short text of ${o.name}`" @click="copyText(o.short_text, 'Short text')">Copy</button>
+                </li>
+              </ul>
+              <h3 class="interface-title">Creation steps</h3>
+              <ol class="object-steps">
+                <li v-for="(step, index) in doc.create" :key="index">
+                  <span class="step-number" aria-hidden="true">{{ index + 1 }}</span><strong>{{ step.title }}</strong><p>{{ step.text }}</p>
+                </li>
+              </ol>
+              <template v-if="doc.notes.length"><h3 class="interface-title">Before you rely on it</h3><ul class="object-notes"><li v-for="(n, i) in doc.notes" :key="i">{{ n }}</li></ul></template>
+            </template>
+            <ul v-else-if="shownSection === 'attributes'" class="gui-texts">
+              <li v-for="a in doc.se37.attributes" :key="a.label">
+                <p><small class="muted">{{ a.label }}</small></p>
+                <p class="mono">{{ a.value }}</p>
+                <button type="button" class="btn sm" :aria-label="`Copy ${a.label}`" @click="copyText(a.value, a.label)">Copy</button>
+              </li>
+            </ul>
+            <div v-else-if="paramTab" class="tablewrap interface-table" tabindex="0" role="region" :aria-label="`${paramTab} tab`"><table>
+              <thead><tr><th v-for="c in COLUMNS[paramTab]" :key="c[0]" scope="col">{{ c[1] }}</th></tr></thead>
+              <tbody>
+                <tr v-for="r in rows" :key="r.name">
+                  <td v-for="c in COLUMNS[paramTab]" :key="c[0]" :class="{ mono: c[0] === 'name' || c[0] === 'type' || c[0] === 'default' }">{{ cell(r[c[0]]) }}<span v-if="c[0] === 'short_text' && r.note" class="help block">{{ r.note }}</span></td>
+                </tr>
+                <tr v-if="!rows.length"><td :colspan="COLUMNS[paramTab].length" class="muted">Nothing to enter on this tab.</td></tr>
+              </tbody>
+            </table></div>
+            <template v-else>
+              <p v-if="!source.length" class="muted">This object has no source code to paste.</p>
+              <AbapSourcePanel v-for="p in source" :key="p.label" :label="p.label" :text="p.code" :paste-into="p.where" :filename="filename(p.label)" />
+            </template>
+          </div>
+        </div>
+
+        <div v-show="tab === 'code'" id="pan-code" role="tabpanel" aria-labelledby="tab-code" class="object-body" tabindex="0">
+          <p v-if="!code.length" class="muted">This object has no code. It is created empty.</p>
+          <AbapSourcePanel v-for="p in code" :key="p.label" :label="p.label" :text="p.code" :paste-into="p.where" :filename="filename(p.label)" />
         </div>
 
         <div v-show="tab === 'flow'" id="pan-flow" role="tabpanel" aria-labelledby="tab-flow" class="object-body" tabindex="0">
@@ -151,38 +222,6 @@ function onKey(e: KeyboardEvent) {
               <span class="step-number" aria-hidden="true">{{ index + 1 }}</span><strong>{{ step.title }}</strong><p>{{ step.text }}</p>
             </li>
           </ol>
-          <template v-if="doc.interface">
-            <h3 class="interface-title">Interface</h3>
-            <div class="tablewrap interface-table" tabindex="0" role="region" aria-label="ABAP interface"><table><thead><tr><th scope="col">Direction</th><th scope="col">Parameter</th><th scope="col">Type</th><th scope="col">Required</th></tr></thead><tbody>
-              <tr v-for="p in doc.interface.importing" :key="'i' + p.name"><td>Import</td><td class="mono">{{ p.name }}</td><td class="mono">{{ p.type }}</td><td>{{ p.optional ? 'Optional' : 'Required' }}<span v-if="p.note" class="help block">{{ p.note }}</span></td></tr>
-              <tr v-for="p in doc.interface.exporting" :key="'e' + p.name"><td>Export</td><td class="mono">{{ p.name }}</td><td class="mono">{{ p.type }}</td><td>{{ p.optional ? 'Optional' : '' }}<span v-if="p.note" class="help block">{{ p.note }}</span></td></tr>
-              <tr v-for="x in doc.interface.exceptions" :key="x"><td>Exception</td><td class="mono">{{ x }}</td><td>—</td><td>—</td></tr>
-            </tbody></table></div>
-          </template>
-        </div>
-
-        <div v-show="tab === 'create'" id="pan-create" role="tabpanel" aria-labelledby="tab-create" class="object-body" tabindex="0">
-          <h3>Descriptions for SAP GUI</h3>
-          <ul class="gui-texts">
-            <li v-for="o in doc.sap_gui" :key="o.name">
-              <p><strong class="mono">{{ o.name }}</strong> <small class="muted">{{ o.type }} · {{ o.transaction }}</small></p>
-              <p>{{ o.short_text }}</p>
-              <button type="button" class="btn sm" :aria-label="`Copy short text of ${o.name}`" @click="copyText(o.short_text, 'Short text')">Copy</button>
-            </li>
-          </ul>
-          <h3 class="interface-title">Creation steps</h3>
-          <ol class="object-steps">
-            <li v-for="(step, index) in doc.create" :key="index">
-              <span class="step-number" aria-hidden="true">{{ index + 1 }}</span><strong>{{ step.title }}</strong><p>{{ step.text }}</p>
-            </li>
-          </ol>
-          <template v-if="doc.notes.length"><h3 class="interface-title">Before you rely on it</h3><ul class="object-notes"><li v-for="(n, i) in doc.notes" :key="i">{{ n }}</li></ul></template>
-        </div>
-
-        <div v-show="tab === 'code'" id="pan-code" role="tabpanel" aria-labelledby="tab-code" class="object-body" tabindex="0">
-          <p v-if="!code.length" class="muted">This object has no code. It is created empty.</p>
-          <AbapSourcePanel v-for="p in code" :key="p.label" :label="p.label" :text="p.code" :paste-into="p.where"
-                           :filename="`${doc.name}-${p.label.toLowerCase().replaceAll(' ', '-')}.abap`" />
         </div>
       </article>
       <p v-else class="muted object-empty" role="status">
@@ -232,6 +271,7 @@ select.field { max-width:100% }
 .object-tabs button[aria-selected=true] { color:var(--accent); border-color:var(--accent) }
 .object-tabs button:focus-visible,.object-body:focus-visible { outline-offset:-2px }
 .object-body { padding:18px 24px 23px }
+.object-sections { border-top:0; background:var(--sunken) }
 .object-steps { margin:10px 0 0; padding:0; list-style:none }
 .object-steps li { display:grid; grid-template-columns:24px minmax(0,1fr); gap:0 10px; position:relative; padding-bottom:15px }
 .object-steps li:last-child { padding-bottom:0 }
@@ -240,8 +280,11 @@ select.field { max-width:100% }
 .object-steps strong { align-self:center; font-size:13px }
 .object-steps p { grid-column:2; color:var(--ink-2); font-size:13px }
 .interface-title { margin-top:20px; padding-top:14px; border-top:1px solid var(--line) }
-.interface-table { margin-top:7px; border:1px solid var(--line); border-radius:4px }
-.interface-table td { white-space:normal; overflow-wrap:anywhere }
+.interface-table { border:1px solid var(--line); border-radius:4px }
+.interface-table th,.interface-table td { padding-inline:8px }
+.interface-table th { white-space:normal; vertical-align:bottom }
+.interface-table td { vertical-align:top }
+.interface-table td:last-child { min-width:170px; white-space:normal }
 .gui-texts { margin:8px 0 0; padding:0; list-style:none; border:1px solid var(--line); border-radius:4px; font-size:13px }
 .gui-texts li { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:2px 12px; align-items:center; padding:9px 12px; overflow-wrap:anywhere }
 .gui-texts li + li { border-top:1px solid var(--line) }

@@ -35,6 +35,34 @@ async def test_docs_show_the_system_name_and_need_admin(client):
     assert (await client.get("/api/abap-objects")).status_code in (401, 403)
 
 
+def test_se37_properties_follow_the_tabs_of_se37():
+    for oid, entry in CATALOG.items():
+        se37 = object_doc(oid, {})["se37"]
+        attributes = {a["label"]: a["value"] for a in se37["attributes"]}
+        assert attributes["Function group"] == "ZFG_DXCSAGE"
+        if entry["kind"] == "function_group":
+            assert "import" not in se37
+            continue
+        assert attributes["Processing type"] == "Remote-Enabled Module"
+        rows = [r for tab in ("import", "export", "changing", "tables", "exceptions") for r in se37[tab]]
+        assert all(0 < len(r["short_text"]) <= 60 for r in rows)
+        assert all(r["pass_value"] for tab in ("import", "export", "changing") for r in se37[tab])
+        assert all(r["optional"] for r in se37["import"] if r["default"])
+
+
+def test_se37_puts_each_parameter_on_its_tab():
+    change = object_doc("ZFM_RR_ROLE_AUTH_CHANGE", {})["se37"]
+    assert [r["name"] for r in change["import"]] == ["ACTIVITY_GROUP"] and change["export"] == []
+    assert [(r["name"], r["typing"]) for r in change["tables"]][0] == ("AUTHORIZATION_VALUES", "LIKE")
+    fetch = object_doc("ZFM_RR_TC_OBS_FETCH", {})["se37"]
+    assert [r["name"] for r in fetch["export"]] == ["SPOOLNUM"]
+    assert [(r["name"], r["typing"], r["type"]) for r in fetch["tables"]] == [("LISTLINES", "TYPE", "SOLI_TAB")]
+    archive = object_doc("ZFM_RC_FETCH_ANALYSIS", {})["se37"]
+    assert "ARCHIVE_BUILD_NOT_IMPLEMENTED" in [r["name"] for r in archive["exceptions"]]
+    renamed = object_doc("ZFM_RR_TC_OBS_START", {}, {"ZFG_DXCSAGE": "YFG_SAGE"})["se37"]
+    assert renamed["attributes"][1]["value"] == "YFG_SAGE"
+
+
 def test_every_object_has_sap_gui_short_texts():
     for oid in CATALOG:
         rows = object_doc(oid, {})["sap_gui"]

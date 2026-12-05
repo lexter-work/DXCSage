@@ -199,7 +199,7 @@ onMounted(() => load().catch(toast))
             <span v-if="s.message" class="m">Last check: {{ s.message }}</span>
             <span v-if="s.source" class="x">
               <router-link class="text-link" :aria-label="`Setup Guide for ${s.name}`"
-                           :to="{ path: '/admin/abap', query: { object: s.source.replace('.txt', ''), system: systemId, tab: 'create' } }">Setup Guide</router-link>
+                           :to="{ path: '/admin/abap', query: { object: s.source.replace('.txt', ''), system: systemId } }">Setup Guide</router-link>
             </span>
             <span v-if="s.kind === 'setting' && s.key && wf?.settings.length" class="x"><button class="btn sm" style="margin-top:6px" :disabled="mutating" @click="($refs['set_' + s.key] as any)?.[0]?.focus()">Set {{ s.key.replace(/_/g, ' ') }}</button></span>
           </div>
