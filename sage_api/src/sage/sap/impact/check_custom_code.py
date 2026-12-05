@@ -18,6 +18,13 @@ BATCH_SIZE = 100
 LIKE_BATCH = 40        # LIKE conditions are longer than equalities
 GLOBAL_TYPES = frozenset({"CLAS", "INTF", "TABL", "VIEW", "DTEL", "TTYP"})
 SUPPORTED_TYPES = GLOBAL_TYPES | {"FUGR", "FUNC", "PROG"}
+# ABAP code cannot depend on these by name, so not looking them up leaves no gap. Every other type, known or not, does.
+UNREFERENCEABLE = frozenset({
+    "DOCT", "DOCV", "DSYS", "NOTE", "SOTR", "SOTS",                           # documentation, notes, texts
+    "AVAS", "CINS", "CUS0", "CUS1", "CUS2", "VCLS",                           # customizing and delivery bookkeeping
+    "SMIM", "WAPA", "WDCA", "WDCC", "UIAD", "UIAC", "LRCC", "ADVC", "CCAC",   # UI and launchpad content
+    "DOMA",                                                                   # code uses data elements
+})
 FUNCTION_FIELDS = ["FUNCNAME", "PNAME", "INCLUDE"]
 POOL = re.compile(r"(/[^/]+/)?SAPL(.+)")
 FUNCTION_INCLUDE = re.compile(r"(/[^/]+/)?L(.+)U[A-Z0-9]{2}")
@@ -209,7 +216,7 @@ async def _check_component(reads: IndexReads, component: Component) -> Impact:
         gaps.append("The add-on object inventory is incomplete.")
     if reads.capped:
         gaps.append(f"RFC row limit reached in {', '.join(sorted(reads.capped))}.")
-    unsupported = {kind for kind, _ in objects} - SUPPORTED_TYPES
+    unsupported = {kind for kind, _ in objects} - SUPPORTED_TYPES - UNREFERENCEABLE
     if unsupported:
         gaps.append(f"No reference lookup for repository types {', '.join(sorted(unsupported))}.")
     if ownership_unknown:

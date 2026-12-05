@@ -181,3 +181,15 @@ async def test_sample_is_sorted_and_preserves_the_full_count(check):
     assert result.total == 52 and result.truncated
     assert len(result.rows) == 50
     assert [result.rows[0][1], result.rows[-1][1]] == ["ZCALLER_01", "ZCALLER_50"]
+
+
+async def test_types_code_cannot_name_leave_no_gap(check):
+    async def result(*kinds):
+        class Empty:
+            async def task(self, task_cls, data):
+                return task_cls.Output(rows=[], truncated=False)
+        component = Component("ADD", tuple((kind, f"X{kind}") for kind in kinds), ("P",), True)
+        return (await check.run(Empty(), (component,)))["ADD"]
+    assert (await result("DOMA", "WDCC", "NOTE", "AVAS", "TABL")).status == "none"
+    gap = await result("TRAN", "NOTE", "QQQQ")
+    assert gap.status == "not_checked" and "QQQQ, TRAN." in gap.reason and "NOTE" not in gap.reason
