@@ -58,6 +58,11 @@ For `sap_user_role_review`, `sap_user_role_change`, `sap_role_auth_review` and `
 ## Retry
 **Retry** under a chat request or on a finished slash command card does it again, as a new run at the end of the chat with the current chat model. A read-only slash command runs at once. `/sap_user_role_change`, `/sap_role_auth_change` and `/sap_record_policy_review` are only put back in the message box: for a change, add `confirmed=true` and send. A chat request whose earlier run called a change workflow asks for confirmation first. `/clear` and `/compact` have no Retry.
 
+## Stop and queue
+While a run is active, **Stop** cancels it and **Enter** adds the next request or slash command to the queue of that chat. The queue is stored on the server, so it survives a page reload and a restart, and holds at most 20 requests. The next one starts when a run ends well. A run that fails or is stopped pauses the queue until **Resume**. **Run now** stops the current run and starts that request; if the current run changes SAP, it asks first. A queued command gets its checks when it starts. Stop is cooperative: a streaming answer ends at once, an SAP call already running finishes first, and a background job already started on SAP keeps running there.
+
+The chat scrolls to the newest message on send, retry and a new run, and follows output unless you scrolled up.
+
 ## Slash command suggestions
 Type `/` in the chat to pick a command, then a parameter. After `parameter=` Sage suggests values: the systems the command is enabled on, saved policies, fixed choices, attached files, a fill-in template for list parameters, and values from your own earlier runs. Tab inserts a suggestion, and so does Enter while one is highlighted.
 

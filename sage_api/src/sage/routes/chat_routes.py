@@ -8,7 +8,7 @@ from pydantic import BaseModel, ValidationError
 from sage.deps import current_user
 from sage.models import chat_model
 from sage.reports import build as build_report
-from sage.runtime.agent import BUILTIN_COMMANDS
+from sage.runtime.queue import QueueError
 from sage.sap.excel_requests import KINDS, build_template
 from sage.uploads import UploadError
 from sage.util import iso
@@ -88,6 +88,7 @@ async def delete_chat(chat_id: int, request: Request, user: dict = Depends(curre
     svc = _svc(request)
     await _own_chat(svc, chat_id, user)
     await svc.db.execute("UPDATE chats SET deleted_at=? WHERE id=?", (iso(svc.clock()), chat_id))
+    await svc.db.execute("DELETE FROM queued_requests WHERE chat_id=?", (chat_id,))
     await svc.audit.write("chat.delete", user["username"], detail={"chat_id": chat_id})
     return {"ok": True}
 
@@ -142,12 +143,7 @@ async def start_run(chat_id: int, body: Text, request: Request, user: dict = Dep
 async def start_command(chat_id: int, body: Command, request: Request, user: dict = Depends(current_user)):
     svc = _svc(request)
     try:
-        if body.workflow in BUILTIN_COMMANDS:
-            if body.params:
-                raise HTTPException(422, f"/{body.workflow} does not take parameters.")
-            run_id = await svc.agent.create_builtin_run(chat_id, user, body.workflow)
-        else:
-            run_id = await svc.agent.create_command_run(chat_id, user, body.workflow, body.params)
+        run_id = await svc.agent.start_command(chat_id, user, body.workflow, body.params)
     except LookupError as e:
         raise HTTPException(404, "Unknown or unavailable slash command." if str(e) == "command" else "chat_not_found")
     except AccessError as e:
@@ -159,6 +155,66 @@ async def start_command(chat_id: int, body: Command, request: Request, user: dic
     if not svc.manual_drive:
         svc.agent.launch(run_id)
     return {"run_id": run_id}
+
+
+class Queued(BaseModel):
+    text: str | None = None                  # a chat request, or else a slash command
+    files: list[str] = []
+    workflow: str | None = None
+    params: dict = {}
+
+
+class RunNow(BaseModel):
+    confirmed: bool = False                  # the user accepted that a run that changes SAP is cut off
+
+
+@router.get("/chats/{chat_id}/queue")
+async def queue_state(chat_id: int, request: Request, user: dict = Depends(current_user)):
+    svc = _svc(request)
+    await _own_chat(svc, chat_id, user)
+    return await svc.queue.state(chat_id)
+
+
+@router.post("/chats/{chat_id}/queue")
+async def queue_add(chat_id: int, body: Queued, request: Request, user: dict = Depends(current_user)):
+    svc = _svc(request)
+    await _own_chat(svc, chat_id, user)
+    if body.workflow:
+        kind, item = "command", {"workflow": body.workflow, "params": body.params}
+    elif body.text and body.text.strip():
+        kind, item = "run", {"text": body.text, "files": body.files}
+    else:
+        raise HTTPException(422, "Give a request or a slash command.")
+    try:
+        return {"run_id": await svc.queue.add(chat_id, user, kind, item)}
+    except QueueError as e:
+        raise HTTPException(409, str(e))
+
+
+@router.delete("/chats/{chat_id}/queue/{item_id}")
+async def queue_remove(chat_id: int, item_id: int, request: Request, user: dict = Depends(current_user)):
+    svc = _svc(request)
+    await _own_chat(svc, chat_id, user)
+    if not await svc.queue.remove(chat_id, item_id, user["username"]):
+        raise HTTPException(404, "This request is no longer in the queue.")
+    return {"ok": True}
+
+
+@router.post("/chats/{chat_id}/queue/{item_id}/now")
+async def queue_now(chat_id: int, item_id: int, body: RunNow, request: Request, user: dict = Depends(current_user)):
+    svc = _svc(request)
+    await _own_chat(svc, chat_id, user)
+    try:
+        return await svc.queue.run_now(chat_id, item_id, user, body.confirmed)
+    except LookupError:
+        raise HTTPException(404, "This request is no longer in the queue.")
+
+
+@router.post("/chats/{chat_id}/queue/resume")
+async def queue_resume(chat_id: int, request: Request, user: dict = Depends(current_user)):
+    svc = _svc(request)
+    await _own_chat(svc, chat_id, user)
+    return {"run_id": await svc.queue.resume(chat_id)}
 
 
 async def _own_run(svc, run_id, user):

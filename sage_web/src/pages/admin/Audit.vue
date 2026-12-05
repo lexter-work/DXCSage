@@ -8,7 +8,7 @@ import { toast } from '../../toast'
 // The event names sage_api writes (offered as suggestions in the filter).
 const EVENTS = ['auth.bootstrap', 'auth.fail', 'auth.login', 'auth.password_change', 'chat.create', 'chat.delete', 'config.change', 'run.cancel', 'run.end',
   'run.start', 'system.create', 'system.credentials', 'system.disable', 'system.health_check', 'system.update', 'tool.call', 'tool.end', 'tool.step',
-  'sap.lookup', 'workflow.disable', 'workflow.enable', 'workflow.setup']
+  'queue.add', 'queue.remove', 'queue.run_now', 'sap.lookup', 'workflow.disable', 'workflow.enable', 'workflow.setup']
 const rows = ref<any[]>([]), event = ref(''), actor = ref(''), verified = ref<string | null>(null), busy = ref<string | null>(null)
 const latest = computed(() => rows.value[0]?.id ?? 0)
 async function load() {

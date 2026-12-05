@@ -7,7 +7,7 @@ CREATE TABLE IF NOT EXISTS sessions(
   token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), expires_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS chats(
   id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), title TEXT NOT NULL,
-  provider TEXT NOT NULL, model TEXT NOT NULL, created_at TEXT NOT NULL, deleted_at TEXT);
+  provider TEXT NOT NULL, model TEXT NOT NULL, created_at TEXT NOT NULL, deleted_at TEXT, queue_paused TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS runs(
   id INTEGER PRIMARY KEY, chat_id INTEGER NOT NULL REFERENCES chats(id), user_id INTEGER NOT NULL REFERENCES users(id),
   provider TEXT NOT NULL, model TEXT NOT NULL,
@@ -84,6 +84,9 @@ CREATE TABLE IF NOT EXISTS workflow_agents(
   workflow TEXT PRIMARY KEY, agent_id INTEGER NOT NULL REFERENCES agents(id),
   on_runs INTEGER NOT NULL DEFAULT 0, on_schedules INTEGER NOT NULL DEFAULT 0,
   updated_by TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS queued_requests(
+  id INTEGER PRIMARY KEY, chat_id INTEGER NOT NULL REFERENCES chats(id), user_id INTEGER NOT NULL REFERENCES users(id),
+  kind TEXT NOT NULL CHECK(kind IN ('run','command')), body TEXT NOT NULL, urgent INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS agent_seeds(workflow TEXT PRIMARY KEY);   -- workflows that already got their default agent
 CREATE TABLE IF NOT EXISTS workflow_notifications(
   workflow TEXT NOT NULL, group_id INTEGER NOT NULL REFERENCES email_groups(id) ON DELETE CASCADE,

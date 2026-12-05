@@ -9,7 +9,7 @@ import ConfirmModal from '../components/ConfirmModal.vue'
 import StatusPill from '../components/StatusPill.vue'
 import Icon from '../components/Icon.vue'
 import { toast } from '../toast'
-import { planRetry } from '../retry'
+import { commandText, planRetry } from '../retry'
 
 const PROVIDER_NAMES: Record<string, string> = { anthropic: 'Claude', openai: 'GPT', bedrock: 'Claude (Bedrock)' }
 const pname = (p: string) => PROVIDER_NAMES[p] ?? p
@@ -26,7 +26,7 @@ const caret = ref(0), sap = ref<LookupResult | null>(null)
 const trackCaret = () => { caret.value = messageInput.value?.selectionStart ?? text.value.length }
 const offer = computed(() => suggest(text.value.slice(0, caret.value), commands.value,
   { tail: text.value.slice(caret.value), files: attached.value, sap: sap.value }))
-const hidden = computed(() => !!activeRun.value || sending.value || suggestionsDismissed.value)
+const hidden = computed(() => sending.value || suggestionsDismissed.value)
 const suggestions = computed(() => hidden.value ? [] : offer.value.items)
 const note = computed(() => hidden.value ? '' : offer.value.note)
 watch(text, () => { suggestionsDismissed.value = false }, { flush: 'sync' })
@@ -116,7 +116,7 @@ function startTick() { clearInterval(tick); tick = window.setInterval(() => (now
 function attach(runId: number, after = 0) {
   closeStream()
   activeRun.value = runId; lastEvent = after
-  if (after === 0) rebuild()
+  if (after === 0) { rebuild(); toBottom() }
   loadRunInfo(runId)
   es = new EventSource(`api/runs/${runId}/events?after=${lastEvent}`)
   es.onmessage = async (e) => {
@@ -127,7 +127,8 @@ function attach(runId: number, after = 0) {
     if (['done', 'error', 'cancelled'].includes(ev.type)) {
       closeStream(); activeRun.value = null; resumeAt.value = null
       if (ev.type === 'error') toast(ev.data.error || 'The run failed.')
-      await loadMessages(); await loadChats(); return
+      if (current.value) await follow(current.value.id)
+      return
     }
     applyEvent(items.value, ev)
     for (const it of items.value) if (it.kind === 'tool' && it.runId == null) it.runId = runId
@@ -140,7 +141,8 @@ function attach(runId: number, after = 0) {
 
 async function select(c: any) {
   closeStream(); activeRun.value = null; resumeAt.value = null; current.value = c
-  await loadMessages()
+  queue.value = emptyQueue(); stick = true
+  await Promise.all([loadMessages(), loadQueue(c.id)])
   if (['running', 'waiting'].includes(c.last_run_status)) attach(c.last_run_id)
   if (small.matches) thopen.value = false
 }
@@ -173,11 +175,15 @@ const summary = (f: any) => (f.kind ? `${f.kind_title}: ${f.rows} row(s)` + (f.e
 // Starts a run in the open chat and follows it. `build` may throw: its message is shown.
 async function start(chatId: number, build: () => [path: string, body: unknown], accepted: () => void) {
   sending.value = true
+  const queueing = !!activeRun.value
   try {
     const [path, body] = build()
-    const { run_id } = await post(`api/chats/${chatId}/${path}`, body)
+    const { run_id } = await post(`api/chats/${chatId}/${queueing ? 'queue' : path}`, body)
     if (current.value?.id !== chatId) { await loadChats(); return }
     accepted()
+    toBottom()
+    if (!run_id) return await loadQueue(chatId)                  // queued: it starts after the active run
+    if (queueing) await loadQueue(chatId)
     const updated = await get(`api/chats/${chatId}/messages`).catch(toast)
     if (current.value?.id !== chatId) return
     if (updated) messages = updated
@@ -185,7 +191,7 @@ async function start(chatId: number, build: () => [path: string, body: unknown],
   } catch (e) { toast(e) } finally { sending.value = false }
 }
 async function send() {
-  if (!current.value || !text.value.trim() || activeRun.value || sending.value) return
+  if (!current.value || !text.value.trim() || sending.value) return
   const draft = text.value
   const isCommand = draft.trimStart().startsWith('/')
   const files = [...attached.value]
@@ -205,6 +211,52 @@ async function send() {
     else pending.value = pending.value.filter(f => !files.includes(f))
   })
 }
+// Requests that wait for the active run. The server keeps them and starts them.
+interface Queued { id: number; kind: 'run' | 'command'; text?: string; workflow?: string; params?: Record<string, unknown> }
+const emptyQueue = () => ({ paused: '', items: [] as Queued[] })
+const queue = ref(emptyQueue()), interrupt = ref<{ chatId: number; id: number } | null>(null), queueBusy = ref(false)
+const queuedText = (q: Queued) => q.kind === 'command' ? commandText(q.workflow!, q.params ?? {}) : q.text!
+async function loadQueue(chatId: number) {
+  const state = await get(`api/chats/${chatId}/queue`).catch(toast)
+  if (state && current.value?.id === chatId) queue.value = state
+}
+// Reload the chat and, if the server started another run in it, follow that one.
+async function follow(chatId: number) {
+  await loadMessages(); await loadChats(); await loadQueue(chatId)
+  const c = chats.value.find(x => x.id === chatId)
+  if (current.value?.id !== chatId || !c || !['running', 'waiting'].includes(c.last_run_status) || c.last_run_id === activeRun.value) return
+  await loadMessages()
+  attach(c.last_run_id)
+}
+async function queueAction(chatId: number, action: () => Promise<any>) {
+  queueBusy.value = true
+  try {
+    const result = await action()
+    if (result?.run_id) await follow(chatId)
+    else await loadQueue(chatId)
+    return result
+  } catch (e) { toast(e); await loadQueue(chatId) } finally { queueBusy.value = false }
+}
+async function runNow(chatId: number, id: number, confirmed = false) {
+  toBottom()
+  const result = await queueAction(chatId, () => post(`api/chats/${chatId}/queue/${id}/now`, { confirmed }))
+  if (result?.needs_confirm) interrupt.value = { chatId, id }
+}
+function confirmedInterrupt() {
+  const item = interrupt.value
+  interrupt.value = null
+  if (item && current.value?.id === item.chatId) runNow(item.chatId, item.id, true)
+}
+const unqueue = (chatId: number, id: number) => queueAction(chatId, () => del(`api/chats/${chatId}/queue/${id}`))
+const resumeQueue = (chatId: number) => queueAction(chatId, () => post(`api/chats/${chatId}/queue/resume`, {}))
+
+// The message list follows new output until the user scrolls up; sending, retrying and a new run jump to the end again.
+const msgsEl = ref<HTMLElement | null>(null)
+let stick = true
+const scrollDown = () => { const el = msgsEl.value; if (el) el.scrollTop = el.scrollHeight }
+function toBottom() { stick = true; nextTick(scrollDown) }
+function onScroll() { const el = msgsEl.value; if (el) stick = el.scrollHeight - el.scrollTop - el.clientHeight < 80 }
+watch([items, runInfo], () => { if (stick) scrollDown() }, { deep: true, flush: 'post' })
 const confirmRetry = ref<{ chatId: number; text: string } | null>(null)
 const sendAgain = (chatId: number, again: string) => start(chatId, () => ['runs', { text: again, files: [] }], () => {})
 async function retryItem(item: Item) {
@@ -327,13 +379,12 @@ onBeforeUnmount(() => { closeStream(); clearInterval(tick); window.removeEventLi
         <template v-if="current">
           <span v-if="chatModel?.model" class="chip"><span class="k">Model</span> {{ pname(chatModel.provider) }} · <span class="mono">{{ chatModel.model }}</span></span>
           <span v-if="activeRun" class="chip"><span class="k">Run</span> <span class="mono">#{{ activeRun }}</span></span>
-          <button v-if="activeRun" class="btn sm danger" :disabled="cancelling" @click="cancel"><span v-if="cancelling" class="spinner" />Cancel run</button>
         </template>
       </div>
 
       <div v-if="chatModel && !chatModel.ready" class="notice"><div class="callout"><span><b>The chat model is not available.</b> An admin must set the {{ pname(chatModel.provider) }} credentials, check the model list, or choose another chat model under Settings.</span></div></div>
 
-      <div v-if="current" class="msgs">
+      <div v-if="current" ref="msgsEl" class="msgs" @scroll.passive="onScroll">
         <button v-if="boundary && boundary.index > 0" type="button" class="btn sm context-toggle" :aria-expanded="showEarlier"
                 @click="showEarlier = !showEarlier">{{ showEarlier ? 'Hide earlier messages' : 'Show earlier messages' }}</button>
         <template v-for="(it, i) in visibleItems" :key="i + (showEarlier ? 0 : boundary?.index ?? 0)">
@@ -379,13 +430,24 @@ onBeforeUnmount(() => { closeStream(); clearInterval(tick); window.removeEventLi
       <div v-else class="msgs"><p class="muted" style="margin:0">Choose a chat or start a new one.</p></div>
 
       <div v-if="current" class="composer">
+        <section v-if="queue.items.length" class="queue" aria-label="Queued requests">
+          <div class="qhead"><b>Queue ({{ queue.items.length }})</b>
+            <template v-if="queue.paused"><span class="help bad" role="status">Paused. {{ queue.paused }}</span>
+              <button type="button" class="btn sm" :disabled="queueBusy || !!activeRun" @click="resumeQueue(current.id)">Resume</button></template>
+            <span v-else class="help">The next one starts when the current run ends.</span></div>
+          <ol>
+            <li v-for="q in queue.items" :key="q.id"><span :class="{ mono: q.kind === 'command' }">{{ queuedText(q) }}</span>
+              <button type="button" class="btn sm" :disabled="queueBusy" :title="activeRun ? 'Stop the current run and start this one' : 'Start this one'" @click="runNow(current.id, q.id)">Run now</button>
+              <button type="button" class="btn sm ghost" :disabled="queueBusy" aria-label="Remove from queue" @click="unqueue(current.id, q.id)">Remove</button></li>
+          </ol>
+        </section>
         <form class="box" @submit.prevent="send">
-          <textarea ref="messageInput" v-model="text" rows="2" aria-label="Message" :disabled="!!activeRun" :readonly="sending"
+          <textarea ref="messageInput" v-model="text" rows="2" aria-label="Message" :readonly="sending"
                     aria-autocomplete="list" :aria-controls="suggestions.length ? 'command-suggestions' : undefined"
                     :aria-activedescendant="suggestions.length && commandIndex >= 0 ? `command-option-${commandIndex}` : undefined"
                     @input="trackCaret" @keyup="trackCaret" @click="trackCaret" @select="trackCaret"
                     @focus="suggestionsDismissed = false" @blur="suggestionsDismissed = true"
-                    :placeholder="activeRun ? 'Message Sage. It can\'t take new requests while this run is active.' : 'Message Sage'" @keydown="onKey" />
+                    :placeholder="activeRun ? 'Message Sage. Enter adds to the queue.' : 'Message Sage'" @keydown="onKey" />
           <div v-if="suggestions.length || note" class="command-suggestions" @pointerdown.prevent>
             <ul v-if="suggestions.length" id="command-suggestions" role="listbox" aria-label="Slash command suggestions">
               <li v-for="(suggestion, index) in suggestions" :id="`command-option-${index}`" :key="suggestion.text"
@@ -402,10 +464,11 @@ onBeforeUnmount(() => { closeStream(); clearInterval(tick); window.removeEventLi
           </ul>
           <div class="tools">
             <input ref="fileInput" type="file" accept=".xlsx" multiple hidden @change="onFiles">
-            <button type="button" class="btn sm" :disabled="!!activeRun || uploading" @click="fileInput?.click()"><span v-if="uploading" class="spinner" />Attach Excel</button>
+            <button type="button" class="btn sm" :disabled="uploading" @click="fileInput?.click()"><span v-if="uploading" class="spinner" />Attach Excel</button>
             <details class="tpl"><summary class="btn sm ghost">Templates</summary>
               <div class="menu"><a v-for="t in templates" :key="t[0]" :href="`api/templates/${t[0]}.xlsx`" download>{{ t[1] }}</a></div></details>
-            <span class="sp" /><button class="btn primary sm" :disabled="!!activeRun || sending || !text.trim()">Send</button></div>
+            <span class="sp" /><button v-if="activeRun" type="button" class="btn sm danger" :disabled="cancelling" @click="cancel"><span v-if="cancelling" class="spinner" />Stop</button>
+            <button class="btn primary sm" :disabled="sending || !text.trim()">{{ activeRun ? 'Add to queue' : 'Send' }}</button></div>
         </form>
         <div class="hint">Sage can only run workflows that an admin has set up and enabled on a system that passes its health check. For role changes you can attach an Excel file or just describe the changes in the message.</div>
       </div>
@@ -415,5 +478,7 @@ onBeforeUnmount(() => { closeStream(); clearInterval(tick); window.removeEventLi
       text="The chat disappears from your list. Its run records and the audit log are kept." @confirm="remove" @cancel="confirmDel = null" />
     <ConfirmModal :open="!!confirmRetry" title="Send this request again?" confirm-label="Send again"
       text="The earlier run of this request called a workflow that changes SAP. Sending it again may make the change again." @confirm="confirmedRetry" @cancel="confirmRetry = null" />
+    <ConfirmModal :open="!!interrupt" title="Stop the change that is running?" confirm-label="Stop and run now"
+      text="The current run changes SAP. Stopping it can leave the change half done: check the system afterwards." @confirm="confirmedInterrupt" @cancel="interrupt = null" />
   </section>
 </template>

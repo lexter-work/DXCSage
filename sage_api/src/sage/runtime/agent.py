@@ -3,6 +3,8 @@ A durable workflow that is waiting leaves the run in status 'waiting' with resum
 import asyncio
 import json
 import logging
+import time
+from contextlib import aclosing
 
 from pydantic import ValidationError
 
@@ -43,6 +45,7 @@ class AgentService:
         self._workflows, self._setup, self._rfc, self._data_dir, self._usage = workflows, setup, rfc, data_dir, usage
         self._clock, self._poll, self._ssh, self._email, self._schedules, self._uploads, self._policies = clock, poll_seconds, ssh, email, schedules, uploads, policies
         self._tasks: dict[int, asyncio.Task] = {}
+        self.queue = None                    # RequestQueue, set after it is built: it starts runs through this service
         self._scheduler: asyncio.Task | None = None
 
     # ---- runs ----
@@ -97,6 +100,13 @@ class AgentService:
                 raise RuntimeError("Review the exact changes, then add confirmed=true to submit them.")
             params = cls.Input.model_validate(params).model_dump(mode="json")
         return await self._create_direct_run(chat_id, user, workflow_name, params, source="command", review=cls.slash_review)
+
+    async def start_command(self, chat_id, user, name: str, params: dict) -> int:
+        if name not in BUILTIN_COMMANDS:
+            return await self.create_command_run(chat_id, user, name, params)
+        if params:
+            raise RuntimeError(f"/{name} does not take parameters.")
+        return await self.create_builtin_run(chat_id, user, name)
 
     async def create_builtin_run(self, chat_id, user, name: str) -> int:
         if name not in BUILTIN_COMMANDS:
@@ -220,11 +230,28 @@ class AgentService:
                                 (run["chat_id"], run_id, json.dumps([context]), now))
             await t.execute("UPDATE runs SET status=?, error=?, ended_at=?, resume_at=NULL WHERE id=?", (status, error, now, run_id))
         run = await self._run(run_id)
+        if status != "done" and run["provider"] not in ("schedule", "command", "builtin"):
+            await self._close_open_calls(run)
         if run["provider"] != "schedule" or run["tokens_in"] or run["tokens_out"]:
             await self._usage.record_run(run_id)
         await self._audit.write("run.end", "system", run_id, {"status": status, "error": error,
                                                               "tokens_in": run["tokens_in"], "tokens_out": run["tokens_out"]})
+        if self.queue and run["provider"] != "schedule":          # before the closing event: the page then finds the next run
+            try:
+                await self.queue.run_finished(run, status)
+            except Exception:  # noqa: BLE001
+                log.exception("could not continue the queue after run %s", run_id)
         await self._emit(run_id, {"done": "done", "failed": "error", "cancelled": "cancelled"}[status], {"error": error})
+
+    async def _close_open_calls(self, run):
+        """A model API rejects a history in which a tool call has no result: answer the calls of a run that stopped in between."""
+        last = await self._db.fetchone("SELECT role,content FROM messages WHERE run_id=? ORDER BY id DESC LIMIT 1", (run["id"],))
+        if not last or last["role"] != "assistant":
+            return
+        open_calls = [b for b in json.loads(last["content"]) if b["type"] == "tool_use"]
+        if open_calls:
+            await self._add_message(run, "user", [{"type": "tool_result", "tool_use_id": b["id"], "is_error": True,
+                                                   "content": "The request was stopped before this call returned a result."} for b in open_calls])
 
     # ---- scheduled runs: the same workflow code as a chat run, without a model ----
     async def run_schedule(self, schedule, advance=True) -> int | None:
@@ -343,15 +370,23 @@ class AgentService:
         tools = await self.tool_specs()
         text, uses, tin, tout = "", [], 0, 0
         max_tokens = int(await self._settings.get("providers.max_tokens"))
-        async for ev in provider.stream(model=run["model"], system=SYSTEM_PROMPT, messages=history, tools=tools,
-                                        api_key=api_key, max_tokens=max_tokens):
-            if isinstance(ev, TextDelta):
-                text += ev.text
-                await self._emit(run_id, "text", {"text": ev.text})
-            elif isinstance(ev, ToolUse):
-                uses.append(ev)
-            elif isinstance(ev, Done):
-                tin, tout = ev.input_tokens, ev.output_tokens
+        checked = 0.0
+        async with aclosing(provider.stream(model=run["model"], system=SYSTEM_PROMPT, messages=history, tools=tools,
+                                            api_key=api_key, max_tokens=max_tokens)) as stream:
+            async for ev in stream:
+                if time.monotonic() - checked >= 0.5:             # Stop must not wait for the end of a long answer
+                    checked = time.monotonic()
+                    if (await self._run(run_id))["cancel_requested"]:
+                        if text:
+                            await self._add_message(run, "assistant", [{"type": "text", "text": text}])
+                        raise RunCancelled()
+                if isinstance(ev, TextDelta):
+                    text += ev.text
+                    await self._emit(run_id, "text", {"text": ev.text})
+                elif isinstance(ev, ToolUse):
+                    uses.append(ev)
+                elif isinstance(ev, Done):
+                    tin, tout = ev.input_tokens, ev.output_tokens
         await self._db.execute("UPDATE runs SET tokens_in=tokens_in+?, tokens_out=tokens_out+? WHERE id=?", (tin, tout, run_id))
         blocks = ([{"type": "text", "text": text}] if text else []) + \
                  [{"type": "tool_use", "id": u.id, "name": u.name, "input": u.input} for u in uses]
@@ -566,6 +601,8 @@ class AgentService:
         now = iso(self._clock())
         for r in await self._db.fetchall("SELECT id FROM runs WHERE status='waiting' AND resume_at<=?", (now,)):
             self.launch(r["id"])
+        if self.queue:
+            await self.queue.advance_all()
         if self._email:
             await self._email.flush_digests()
         if self._schedules:

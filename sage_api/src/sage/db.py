@@ -9,7 +9,8 @@ from sage.schema import SCHEMA
 
 # (table, column, definition): added to databases created before the column existed
 MIGRATIONS = [("workflow_notifications", "mode", "TEXT NOT NULL DEFAULT 'instant'"), ("email_log", "key", "TEXT NOT NULL DEFAULT ''"),
-              ("tool_calls", "analysis", "TEXT"), ("workflow_notifications", "include_analysis", "INTEGER NOT NULL DEFAULT 0")]
+              ("tool_calls", "analysis", "TEXT"), ("workflow_notifications", "include_analysis", "INTEGER NOT NULL DEFAULT 0"),
+              ("chats", "queue_paused", "TEXT NOT NULL DEFAULT ''")]
 
 
 class _Ops:
