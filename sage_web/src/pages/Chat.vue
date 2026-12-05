@@ -85,6 +85,8 @@ const loadCommands = () => get('api/commands').then(list => { commands.value = [
 async function loadChats() {
   const [list, active] = await Promise.all([get('api/chats'), get('api/chat-model')])
   chats.value = list; chatModel.value = active
+  const open = chats.value.find(c => c.id === current.value?.id)
+  if (open) current.value = open                                     // its name may have changed
 }
 async function loadRunInfo(id: number) {
   const request = Symbol()
@@ -146,13 +148,21 @@ async function select(c: any) {
   if (['running', 'waiting'].includes(c.last_run_status)) attach(c.last_run_id)
   if (small.matches) thopen.value = false
 }
-const creatingChat = ref(false)
-async function newChat() {
-  creatingChat.value = true
-  try {
-    const { id } = await post('api/chats', {})
-    await loadChats(); setThreadsCollapsed(false); await select(chats.value.find(c => c.id === id))
-  } catch (e) { toast(e) } finally { creatingChat.value = false }
+// A new chat exists only in the page until something is sent. The list shows a chat once it has a message.
+function newChat() {
+  closeStream(); activeRun.value = null; resumeAt.value = null
+  current.value = { id: null, title: 'New chat' }
+  messages = []; items.value = []; queue.value = emptyQueue(); stick = true
+  setThreadsCollapsed(false)
+  if (small.matches) thopen.value = false
+  nextTick(() => messageInput.value?.focus())
+}
+/** The id of the open chat, created on the server first if it is still new. */
+function ensureChat(): Promise<number> {
+  const chat = current.value
+  if (chat.id != null) return Promise.resolve(chat.id)
+  chat.creating ??= post('api/chats', {}).then(r => (chat.id = r.id)).catch(e => { chat.creating = null; throw e })
+  return chat.creating
 }
 // Excel change requests: attach a file (or just describe the changes in the message), and download a template.
 const fileInput = ref<HTMLInputElement | null>(null), uploading = ref(false)
@@ -160,16 +170,16 @@ const templates = [['user_roles', 'User roles (assign or unassign)'], ['role_aut
 async function onFiles(e: Event) {
   const input = e.target as HTMLInputElement
   if (!current.value || !input.files?.length) return
-  const chatId = current.value.id
   uploading.value = true
   try {
+    const chatId = await ensureChat()                           // an upload belongs to a chat
     for (const f of Array.from(input.files)) {
       const r = await fetch(`api/chats/${chatId}/uploads?filename=${encodeURIComponent(f.name)}`, { method: 'PUT', credentials: 'same-origin', body: f })
       const j = await r.json().catch(() => ({}))
       if (!r.ok) { toast(j.detail ?? 'The upload failed.'); continue }
       pending.value.push({ ...j, chatId })
     }
-  } finally { uploading.value = false; input.value = '' }
+  } catch (e) { toast(e) } finally { uploading.value = false; input.value = '' }
 }
 const summary = (f: any) => (f.kind ? `${f.kind_title}: ${f.rows} row(s)` + (f.error_count ? `, ${f.error_count} row error(s)` : '') : 'layout not recognised')
 // Starts a run in the open chat and follows it. `build` may throw: its message is shown.
@@ -182,6 +192,10 @@ async function start(chatId: number, build: () => [path: string, body: unknown],
     if (current.value?.id !== chatId) { await loadChats(); return }
     accepted()
     toBottom()
+    if (!chats.value.some(c => c.id === chatId)) {              // first message: list the chat, then pick up the name the model gives it
+      loadChats().catch(toast)
+      for (const ms of [4000, 12000]) window.setTimeout(() => loadChats().catch(() => {}), ms)
+    }
     if (!run_id) return await loadQueue(chatId)                  // queued: it starts after the active run
     if (queueing) await loadQueue(chatId)
     const updated = await get(`api/chats/${chatId}/messages`).catch(toast)
@@ -195,7 +209,7 @@ async function send() {
   const draft = text.value
   const isCommand = draft.trimStart().startsWith('/')
   const files = [...attached.value]
-  await start(current.value.id, () => {
+  const build = (): [string, unknown] => {
     if (!isCommand) return ['runs', { text: draft, files: files.map(f => f.id) }]
     const command = parseCommand(draft, commands.value)
     if (files.length && !('file_id' in command.params) && !('changes' in command.params)
@@ -205,7 +219,17 @@ async function send() {
     }
     // Keep the attachment selected so the same file can be used to confirm a reviewed change.
     return ['commands', command]
-  }, () => {
+  }
+  let chatId: number | null = current.value.id
+  if (chatId == null) {
+    sending.value = true
+    try {
+      build()                                                   // a command that cannot be read creates no chat
+      chatId = await ensureChat()
+    } catch (e) { sending.value = false; return toast(e) }
+    if (current.value?.id !== chatId) { sending.value = false; return }
+  }
+  await start(chatId, build, () => {
     text.value = ''
     if (isCommand) loadCommands()
     else pending.value = pending.value.filter(f => !files.includes(f))
@@ -357,7 +381,7 @@ onBeforeUnmount(() => { closeStream(); clearInterval(tick); window.removeEventLi
                 :aria-current="current?.id === c.id ? 'true' : undefined" @click="select(c)"><span class="dot" :class="dotOf(c.last_run_status)" /></button>
       </div>
       <div class="top">
-        <button class="btn primary" :disabled="creatingChat || !chatModel?.ready" @click="newChat"><span v-if="creatingChat" class="spinner" /><Icon v-else name="plus" />New chat</button>
+        <button class="btn primary" :disabled="!chatModel?.ready" @click="newChat"><Icon name="plus" />New chat</button>
       </div>
       <div class="tlist">
         <template v-for="[label, list] in groups" :key="label">
