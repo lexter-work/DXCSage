@@ -10,6 +10,8 @@ import StatusPill from '../components/StatusPill.vue'
 import Icon from '../components/Icon.vue'
 import { toast } from '../toast'
 import { commandText, planRetry } from '../retry'
+import { session } from '../session'
+import { starters, type Starter } from '../starters'
 
 const PROVIDER_NAMES: Record<string, string> = { anthropic: 'Claude', openai: 'GPT', bedrock: 'Claude (Bedrock)' }
 const pname = (p: string) => PROVIDER_NAMES[p] ?? p
@@ -81,7 +83,8 @@ const groups = computed(() => {
   return g.filter(([, l]) => l.length)
 })
 
-const loadCommands = () => get('api/commands').then(list => { commands.value = [...BUILTIN_COMMANDS, ...list] }).catch(toast)
+const commandsLoaded = ref(false)
+const loadCommands = () => get('api/commands').then(list => { commands.value = [...BUILTIN_COMMANDS, ...list]; commandsLoaded.value = true }).catch(toast)
 async function loadChats() {
   const [list, active] = await Promise.all([get('api/chats'), get('api/chat-model')])
   chats.value = list; chatModel.value = active
@@ -281,6 +284,16 @@ const scrollDown = () => { const el = msgsEl.value; if (el) el.scrollTop = el.sc
 function toBottom() { stick = true; nextTick(scrollDown) }
 function onScroll() { const el = msgsEl.value; if (el) stick = el.scrollHeight - el.scrollTop - el.clientHeight < 80 }
 watch([items, runInfo], () => { if (stick) scrollDown() }, { deep: true, flush: 'post' })
+// A chat nothing was sent in yet: greeting and starters, with the message box in the middle.
+const fresh = computed(() => !!current.value && (current.value.id == null || !!current.value.creating) && !items.value.length)
+const cards = computed(() => starters(commands.value))
+const noWorkflow = computed(() => commandsLoaded.value && !commands.value.some(c => c.systems?.length))
+async function useStarter(starter: Starter) {
+  if (text.value.trim() && !cards.value.some(c => c.text === text.value)) return toast('Clear the message box first.')
+  text.value = ''
+  caret.value = 0
+  await chooseCommand({ label: '', detail: '', text: starter.text })         // fills the box only: nothing runs until it is sent
+}
 const confirmRetry = ref<{ chatId: number; text: string } | null>(null)
 const sendAgain = (chatId: number, again: string) => start(chatId, () => ['runs', { text: again, files: [] }], () => {})
 async function retryItem(item: Item) {
@@ -396,7 +409,7 @@ onBeforeUnmount(() => { closeStream(); clearInterval(tick); window.removeEventLi
       </div>
     </aside>
 
-    <div class="conv">
+    <div class="conv" :class="{ fresh }">
       <div class="convhead" :class="{ 'no-thread': !current }">
         <button ref="openBtn" class="btn sm chatsbtn" aria-controls="threads" :aria-expanded="thopen" @click="thopen = true"><Icon name="chat" />Chats<span class="count">{{ chats.length }}</span></button>
         <h2 v-if="current">{{ current.title }}</h2>
@@ -408,13 +421,25 @@ onBeforeUnmount(() => { closeStream(); clearInterval(tick); window.removeEventLi
 
       <div v-if="chatModel && !chatModel.ready" class="notice"><div class="callout"><span><b>The chat model is not available.</b> An admin must set the {{ pname(chatModel.provider) }} credentials, check the model list, or choose another chat model under Settings.</span></div></div>
 
-      <div v-if="current" ref="msgsEl" class="msgs" @scroll.passive="onScroll">
+      <div v-if="fresh" class="hero">
+        <h2>What do you need to check, {{ session.user?.username }}?</h2>
+        <p>Ask in plain words, or type <span class="mono">/</span> for commands.</p>
+        <div v-if="cards.length" class="starters">
+          <button v-for="s in cards" :key="s.title" type="button" class="starter" :disabled="!chatModel?.ready" @click="useStarter(s)">
+            <b>{{ s.title }}</b><small class="mono">{{ s.text }}</small></button>
+        </div>
+        <p v-else-if="noWorkflow" class="help">No workflow is enabled on a system yet. An admin sets one up under Workflows.</p>
+      </div>
+      <div v-else-if="current" ref="msgsEl" class="msgs" @scroll.passive="onScroll">
         <button v-if="boundary && boundary.index > 0" type="button" class="btn sm context-toggle" :aria-expanded="showEarlier"
                 @click="showEarlier = !showEarlier">{{ showEarlier ? 'Hide earlier messages' : 'Show earlier messages' }}</button>
         <template v-for="(it, i) in visibleItems" :key="i + (showEarlier ? 0 : boundary?.index ?? 0)">
           <div v-if="it.kind === 'user'" class="request"><div class="u">{{ it.text }}</div>
             <button type="button" class="btn sm ghost" :disabled="!!activeRun || sending" aria-label="Retry this request" @click="retryItem(it)">Retry</button></div>
           <div v-else-if="it.kind === 'assistant'" class="a"><div class="by"><span class="mk"><i /></span>Sage</div><p>{{ it.text }}</p></div>
+          <div v-else-if="it.kind === 'ended'" class="callout ended" :class="{ failed: it.status === 'failed' }" role="status">
+            <div><b>{{ it.status === 'failed' ? 'This request failed' : 'This request was stopped' }}</b><p v-if="it.reason">{{ it.reason }}</p></div>
+          </div>
           <div v-else-if="it.kind === 'context'" class="callout context-notice">
             <div><b>{{ it.command === 'clear' ? 'Chat context cleared' : 'Chat context compacted' }}</b>
               <p v-if="it.summary">{{ it.summary }}</p></div>

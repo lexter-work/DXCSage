@@ -98,6 +98,8 @@ select.field{padding-right:28px}
 .pill.off{background:var(--sunken);color:var(--ink-2);border:1px solid var(--line)}
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:6px}
 .callout{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border-radius:4px;background:var(--warn-soft);color:var(--ink);border-left:3px solid var(--gold);font-size:13px}
+.callout.ended p{margin:4px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.callout.failed{border-left-color:var(--red)}
 .callout.info{background:var(--accent-soft);border-left-color:var(--accent)}
 .tablewrap{overflow-x:auto}
 table{width:100%;border-collapse:collapse;font-size:13px}
@@ -174,6 +176,19 @@ details.io summary::-webkit-details-marker{display:none}
 details.io[open] summary svg{transform:rotate(90deg)}
 pre{margin:0 18px 14px;background:var(--sunken);border:1px solid var(--line);border-radius:4px;padding:10px 12px;font:12px/1.55 var(--mono);overflow:auto;white-space:pre}
 
+.conv.fresh{overflow:auto}
+.conv.fresh .composer{border-top:0;background:none;width:100%;max-width:820px;margin:0 auto auto;flex:none}
+@media (min-width:1001px){.conv.fresh .convhead{display:none}}   /* narrow screens keep the Chats button */
+.hero{width:100%;max-width:820px;margin:auto auto 0;padding:24px 28px 8px;text-align:center;flex:none}
+.hero h2{margin:0 0 6px;font-size:28px;font-weight:600;letter-spacing:-.02em}
+.hero h2::after{content:"";display:block;width:48px;height:3px;margin:14px auto 8px;background:var(--gold)}
+.hero p{margin:0 0 20px;color:var(--ink-2)}
+.starters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;text-align:left}
+.starter{display:grid;gap:6px;align-content:start;padding:14px 16px;border:1px solid var(--line-2);border-left:3px solid var(--gold);border-radius:6px;background:var(--panel);color:var(--ink);font:inherit;cursor:pointer;box-shadow:var(--shadow)}
+.starter:hover:not(:disabled){background:var(--warn-soft)}
+.starter:disabled{opacity:.6;cursor:default}
+.starter small{color:var(--ink-2);font-size:12px;overflow-wrap:anywhere}
+@media (max-width:700px){.starters{grid-template-columns:1fr}}
 .composer{border-top:1px solid var(--line);background:var(--panel);padding:14px 28px 18px}
 .box{border:1px solid var(--line-2);border-radius:6px;background:var(--panel);display:grid}
 .box:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}

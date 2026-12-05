@@ -95,3 +95,16 @@ describe('applyEvent', () => {
     expect(tool.steps.every(s => s.status === 'ok')).toBe(true)
   })
 })
+
+describe('a run that did not end well', () => {
+  const run = (status: string, error: string | null): Record<number, RunDetail> => ({
+    1: { run: { id: 1, status, error, started_at: 't', ended_at: 't', resume_at: null, tokens_in: 0, tokens_out: 0 }, tool_calls: [] },
+  })
+  it('says why under the request, and nothing for a run that is fine or still shown live', () => {
+    const asked = [history[0]]
+    expect(buildItems(asked, null, run('failed', 'Error code: 401'))[1]).toEqual({ kind: 'ended', status: 'failed', reason: 'Error code: 401' })
+    expect(buildItems(history, null, run('cancelled', null)).at(-1)).toEqual({ kind: 'ended', status: 'cancelled', reason: '' })
+    expect(buildItems(history, null, run('done', null)).some(i => i.kind === 'ended')).toBe(false)
+    expect(buildItems(asked, 1, run('failed', 'x')).some(i => i.kind === 'ended')).toBe(false)
+  })
+})

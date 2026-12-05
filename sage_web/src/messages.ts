@@ -26,7 +26,8 @@ export type ToolItem = {
   status: ToolStatus; steps: StepView[]; runId?: number; system?: CallDetail['system']; startedAt?: string; endedAt?: string | null
 }
 export type Item = { kind: 'user'; text: string; runId?: number } | { kind: 'assistant'; text: string }
-  | { kind: 'context'; id: number; command: 'clear' | 'compact'; summary: string } | ToolItem
+  | { kind: 'context'; id: number; command: 'clear' | 'compact'; summary: string }
+  | { kind: 'ended'; status: 'failed' | 'cancelled'; reason: string } | ToolItem
 
 const ms = (a?: string, b?: string) => (a && b ? Date.parse(b) - Date.parse(a) : undefined)
 
@@ -45,7 +46,7 @@ export function groupSteps(rows: CallDetail['steps']): StepView[] {
 
 export function buildItems(messages: Msg[], hideRunId: number | null = null, info: Record<number, RunDetail> = {}): Item[] {
   const items: Item[] = [], tools = new Map<string, ToolItem>()
-  for (const m of messages) {
+  for (const [index, m] of messages.entries()) {
     const hide = hideRunId !== null && m.run_id === hideRunId && m.role === 'assistant'
     const hideResult = hideRunId !== null && m.run_id === hideRunId
     for (const b of JSON.parse(m.content) as any[]) {
@@ -82,6 +83,10 @@ export function buildItems(messages: Msg[], hideRunId: number | null = null, inf
         }
       }
     }
+    // after the last message of a run that did not end well, say so: a slash command card already shows it
+    const run = m.run_id != null && m.run_id !== hideRunId && messages[index + 1]?.run_id !== m.run_id ? info[m.run_id]?.run : undefined
+    if (run && (run.status === 'failed' || run.status === 'cancelled') && !items.some(i => i.kind === 'tool' && i.command && i.runId === m.run_id))
+      items.push({ kind: 'ended', status: run.status, reason: run.status === 'failed' ? run.error || 'No reason was recorded.' : '' })
   }
   return items
 }
