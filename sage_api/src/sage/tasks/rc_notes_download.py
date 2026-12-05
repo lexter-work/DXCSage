@@ -21,7 +21,7 @@ class NotesDownloadOut(BaseModel):
 class NotesDownload(Task):
     name, Input, Output, idempotent = "rc.notes_download", NotesDownloadIn, NotesDownloadOut, False
     requirements = (FmExists("ZFM_RC_NOTES_DOWNLOAD", guide=GUIDE, source="ZFM_RC_NOTES_DOWNLOAD.txt"),
-                    FmAuthorized("ZFM_RC_NOTES_DOWNLOAD", group="ZFG_MCPARCHPH"))
+                    FmAuthorized("ZFM_RC_NOTES_DOWNLOAD", group="ZFG_DXCSAGE"))
 
     async def run(self, ctx, data):
         # Unverified: row shape of IT_NOTES (type CWB_T_NOTE). Check in SE11 and adjust the key if it is not NUMM.

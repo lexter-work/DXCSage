@@ -2,7 +2,7 @@
 *& ZFM_RR_LOCAL_CLASSES - local classes behind ZFM_RR_TCODE_REMOVE and
 *&                        ZFM_RR_DERIVED_REGENERATE
 *&---------------------------------------------------------------------*
-*& Contains : STEP 1 include LZFG_MCPARCHPHRRC: local exception class lcx_rr_error,
+*& Contains : STEP 1 include LZFG_DXCSAGERRC: local exception class lcx_rr_error,
 *&            lcl_rr_derived_regen, lcl_rr_tcode_removal
 *&            STEP 2 the one line that pulls that include into the function group
 *& Status   : FINAL logic (same code as the former global classes ZCL_RR_DERIVED_REGEN /
@@ -13,11 +13,11 @@
 *&
 *& INSTALL ORDER (same in all three files - do the steps in this order):
 *&   Before step 1 (nothing to paste): work in the Z package that already holds function
-*&   group ZFG_MCPARCHPH (not $TMP), so every object lands on one transport. The function
+*&   group ZFG_DXCSAGE (not $TMP), so every object lands on one transport. The function
 *&   group is shared by all custom FMs and already exists - do NOT create it.
 *&   There are NO global classes: all logic sits in local classes of the function group.
-*&   1. Include LZFG_MCPARCHPHRRC in ZFG_MCPARCHPH (local classes)     in ZFM_RR_LOCAL_CLASSES.txt  <== THIS FILE
-*&   2. One INCLUDE line in the top include LZFG_MCPARCHPHTOP          in ZFM_RR_LOCAL_CLASSES.txt  <== THIS FILE
+*&   1. Include LZFG_DXCSAGERRC in ZFG_DXCSAGE (local classes)     in ZFM_RR_LOCAL_CLASSES.txt  <== THIS FILE
+*&   2. One INCLUDE line in the top include LZFG_DXCSAGETOP          in ZFM_RR_LOCAL_CLASSES.txt  <== THIS FILE
 *&   3. FM ZFM_RR_DERIVED_REGENERATE                                   in ZFM_RR_DERIVED_REGENERATE.txt
 *&   4. FM ZFM_RR_TCODE_REMOVE                                         in ZFM_RR_TCODE_REMOVE.txt
 *&   Activate the function group after steps 1-2 (a syntax error in the include shows up
@@ -28,9 +28,9 @@
 
 
 *======================================================================*
-* >>> BEGIN STEP 1 of 4: Include LZFG_MCPARCHPHRRC (local classes)
-*     SE80 -> function group ZFG_MCPARCHPH -> right-click -> Create -> Include
-*     -> name LZFG_MCPARCHPHRRC. Open it, replace everything with the code below.
+* >>> BEGIN STEP 1 of 4: Include LZFG_DXCSAGERRC (local classes)
+*     SE80 -> function group ZFG_DXCSAGE -> right-click -> Create -> Include
+*     -> name LZFG_DXCSAGERRC. Open it, replace everything with the code below.
 *     Copy from the line below this box down to the <<< END marker.
 *======================================================================*
 * --- exception class: only used inside the classes; the FMs catch it and return E
@@ -971,12 +971,12 @@ CLASS lcl_rr_tcode_removal IMPLEMENTATION.
 
 ENDCLASS.
 *======================================================================*
-* <<< END STEP 1 of 4: Include LZFG_MCPARCHPHRRC
+* <<< END STEP 1 of 4: Include LZFG_DXCSAGERRC
 *======================================================================*
 
 
 *======================================================================*
-* >>> BEGIN STEP 2 of 4: top include of ZFG_MCPARCHPH (LZFG_MCPARCHPHTOP)
+* >>> BEGIN STEP 2 of 4: top include of ZFG_DXCSAGE (LZFG_DXCSAGETOP)
 *     Open the top include and add this ONE line directly below the FUNCTION-POOL
 *     statement (keep everything already in the top include). Then activate the
 *     function group.

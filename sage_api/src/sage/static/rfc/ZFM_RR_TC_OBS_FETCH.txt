@@ -73,7 +73,7 @@ TBTCP-LISTIDENT empty, fall back to a caller-supplied SPOOLNUM import
 
 STEP 1 — Function group (SE80 / SE37)
 ----------------------------------------
-Reuse ZFG_MCPARCHPH - all mcp_architecture_PH custom RFC function
+Reuse ZFG_DXCSAGE - all mcp_architecture_PH custom RFC function
 modules share this one group, regardless of which capability they
 belong to.
 
@@ -81,7 +81,7 @@ belong to.
 STEP 2 — Function module (SE37)
 ----------------------------------
   Function module: ZFM_RR_TC_OBS_FETCH
-  Function group:  ZFG_MCPARCHPH
+  Function group:  ZFG_DXCSAGE
   Short text:      Read a finished PROFGEN_CORR_REPORT_2 job's spool content (NO XBP)
 
   Attributes tab:

@@ -57,7 +57,7 @@ class Workflow(ABC):
         # Listing every authorization up front needs ZFM_AUTH_REQ_LIST. Without it the check degrades to a warning.
         unique((FmExists(SCAN_FM, level="warn", source="ZFM_AUTH_REQ_LIST.txt",
                          guide="Optional but recommended: create ZFM_AUTH_REQ_LIST (remote-enabled) as in the attached source. It lets Sage list every authorization a function module needs, so you can request them all at once."),
-                FmAuthorized(SCAN_FM, group="ZFG_MCPARCHPH", level="warn")))
+                FmAuthorized(SCAN_FM, group="ZFG_DXCSAGE", level="warn")))
         unique((AuthCoverage(fms=fms, static=tuple(out)),))
         return out
 

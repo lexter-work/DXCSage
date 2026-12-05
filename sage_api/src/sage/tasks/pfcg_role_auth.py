@@ -5,7 +5,7 @@ from sage.sap.requirements import DeclaredAuth, FmAuthorized, FmExists
 from sage.sap.rfc import RfcError
 from sage.tasks.base import Task
 
-CHANGE_FM, TCODE_FM, DERIVED_FM, ORG_FM, GROUP = "ZFM_RR_ROLE_AUTH_CHANGE", "ZFM_RR_TCODE_REMOVE", "ZFM_RR_DERIVED_REGENERATE", "ZFM_RR_ORG_LEVEL_CHANGE", "ZFG_MCPARCHPH"
+CHANGE_FM, TCODE_FM, DERIVED_FM, ORG_FM, GROUP = "ZFM_RR_ROLE_AUTH_CHANGE", "ZFM_RR_TCODE_REMOVE", "ZFM_RR_DERIVED_REGENERATE", "ZFM_RR_ORG_LEVEL_CHANGE", "ZFG_DXCSAGE"
 # Usual values for editing roles and generating profiles. Not verified on a system: confirm with the security team.
 PFCG_AUTH = DeclaredAuth(key="role maintenance", rows=(
     ("S_USER_AGR", "ACTVT", "02"), ("S_USER_AGR", "ACT_GROUP", "*"), ("S_USER_PRO", "ACTVT", "02"), ("S_USER_PRO", "PROFILE", "*")),

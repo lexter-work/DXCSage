@@ -6,7 +6,7 @@ from sage.tasks.base import Task
 
 # BTCSTATUS. "X" mirrors the old watcher; "A" (aborted) is added here: both end the job unsuccessfully. Unverified on a live system.
 LABELS = {"R": "running", "Y": "ready", "P": "scheduled", "S": "released", "F": "finished", "A": "aborted", "X": "failed"}
-GUIDE = ("Create ZFM_CHECK_JOB_STATUS in SE37 (function group ZFG_MCPARCHPH, remote-enabled), wrapping "
+GUIDE = ("Create ZFM_CHECK_JOB_STATUS in SE37 (function group ZFG_DXCSAGE, remote-enabled), wrapping "
          "BP_JOB_STATUS_GET. Skip it only if calling BP_JOB_STATUS_GET directly over RFC works in this system.")
 
 
@@ -27,7 +27,7 @@ class JobStatus(Task):
     """Shared by any workflow that schedules a background job."""
     name, Input, Output = "sap.job_status", JobStatusIn, JobStatusOut
     requirements = (FmExists("ZFM_CHECK_JOB_STATUS", guide=GUIDE, source="ZFM_CHECK_JOB_STATUS.txt"),
-                    FmAuthorized("ZFM_CHECK_JOB_STATUS", group="ZFG_MCPARCHPH"))
+                    FmAuthorized("ZFM_CHECK_JOB_STATUS", group="ZFG_DXCSAGE"))
 
     async def run(self, ctx, data):
         try:

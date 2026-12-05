@@ -41,7 +41,7 @@ class, method, and SRTM_DATAX/XTEXT field are confirmed to exist on TS3
 exactly as used below.
 
 **RESOLVED for TS3 (2026-09-18, debugger breakpoint inside
-LZFG_MCPARCHPHU03, live call to ZFM_RC_FETCH_ANALYSIS):** the client-
+LZFG_DXCSAGEU03, live call to ZFM_RC_FETCH_ANALYSIS):** the client-
 rewrite theory was correct - actual values read off LS_SRTM_DATAX after
 a real, successful call were:
 
@@ -92,18 +92,18 @@ them to select an historical run.
 
 STEP 1 — Function group (SE80 / SE37)
 ----------------------------------------
-Reuse ZFG_MCPARCHPH if another capability's RFC setup already created
+Reuse ZFG_DXCSAGE if another capability's RFC setup already created
 it - all mcp_architecture_PH custom RFC function modules share this one
 group, regardless of which capability they belong to. Otherwise:
 
-  Function group: ZFG_MCPARCHPH
+  Function group: ZFG_DXCSAGE
   Short text:     Custom RFC utilities for mcp_architecture_PH (SAP MCP)
 
 
 STEP 2 — Function module (SE37)
 ----------------------------------
   Function module: ZFM_RC_FETCH_ANALYSIS
-  Function group:  ZFG_MCPARCHPH
+  Function group:  ZFG_DXCSAGE
   Short text:      Return the Readiness Check ZIP archive directly over RFC
 
   Attributes tab:
@@ -193,7 +193,7 @@ STEP 4 — Test in SE37 before pointing the MCP capability at it
 ------------------------------------------------------------------
   0. DONE on TS3 (2026-09-18): the IV_TRIGID/IV_TRIGOFFSET/IV_SUBID
      literals in STEP 3 were confirmed via a debugger breakpoint inside
-     LZFG_MCPARCHPHU03, during a real call to ZFM_RC_FETCH_ANALYSIS -
+     LZFG_DXCSAGEU03, during a real call to ZFM_RC_FETCH_ANALYSIS -
      TRIGOFFSET was found to differ from the original guess (999991810,
      not 999999999) and STEP 3's source was updated accordingly.
      On a NEW system (not TS3) or if this starts returning

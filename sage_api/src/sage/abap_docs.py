@@ -7,7 +7,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 _DIR = Path(__file__).parent / "static" / "abap"
-GROUP = "ZFG_MCPARCHPH"
+GROUP = "ZFG_DXCSAGE"
 
 _REMOTE = "Attributes tab: set Processing type to Remote-Enabled Module."
 _BY_VALUE = "Tick Pass Value on every parameter: RFC cannot pass a reference across the network."
@@ -35,7 +35,7 @@ def _p(name, typ, optional=False, note=""):
 
 
 CATALOG: dict[str, dict] = {
-    "ZFG_MCPARCHPH": {
+    "ZFG_DXCSAGE": {
         "kind": "function_group",
         "title": "Function group for all Sage function modules",
         "summary": "The one function group that holds every custom function module and the local classes Sage uses. Create it first.",
@@ -140,14 +140,14 @@ CATALOG: dict[str, dict] = {
         },
         "create": [
             {"title": f"Create the function group {GROUP} if it does not exist", "text": "See the function group guide."},
-            {"title": "Create the include for the local class", "text": f"Create include LZFG_MCPARCHPHRCC and add INCLUDE LZFG_MCPARCHPHRCC. to the main program of {GROUP}, next to the other class includes. Skip this when the include exists."},
-            {"title": "Paste the local class and activate", "text": "Paste the Local class part into LZFG_MCPARCHPHRCC, then activate. A local class needs no class text elements."},
+            {"title": "Create the include for the local class", "text": f"Create include LZFG_DXCSAGERCC and add INCLUDE LZFG_DXCSAGERCC. to the main program of {GROUP}, next to the other class includes. Skip this when the include exists."},
+            {"title": "Paste the local class and activate", "text": "Paste the Local class part into LZFG_DXCSAGERCC, then activate. A local class needs no class text elements."},
             {"title": "Create the function module ZFM_RC_NOTES_DOWNLOAD", "text": f"SE37, function group {GROUP}. {_REMOTE}"},
             {"title": "Define the interface", "text": f"Use the Interface tab. {_BY_VALUE}"},
             {"title": "Paste the body and activate", "text": "Keep the body to these few lines. A longer single-module version once failed the syntax check on one system, so the logic stays in the class."},
         ],
         "parts": [
-            {"label": "Local class", "file": "ZFM_RC_NOTES_DOWNLOAD.class.abap", "where": "Include LZFG_MCPARCHPHRCC"},
+            {"label": "Local class", "file": "ZFM_RC_NOTES_DOWNLOAD.class.abap", "where": "Include LZFG_DXCSAGERCC"},
             {"label": "Function module body", "file": "ZFM_RC_NOTES_DOWNLOAD.body.abap", "where": "SE37 > Source code tab, below the FUNCTION line"},
         ],
         "notes": [
@@ -299,14 +299,14 @@ CATALOG: dict[str, dict] = {
         },
         "create": [
             {"title": "Work in the package of the function group", "text": f"Use the Z package that holds {GROUP}, not $TMP, so every object lands on one transport. Do not create the group again."},
-            {"title": "Create the include for the local classes", "text": f"Create include LZFG_MCPARCHPHRRC in {GROUP} and paste the Local classes part into it. It holds lcx_rr_error, lcl_rr_derived_regen and lcl_rr_tcode_removal."},
-            {"title": "Add one INCLUDE line to the top include", "text": f"In LZFG_MCPARCHPHTOP add: INCLUDE lzfg_mcparchphrrc. Then activate the function group. A syntax error in the include shows up here."},
+            {"title": "Create the include for the local classes", "text": f"Create include LZFG_DXCSAGERRC in {GROUP} and paste the Local classes part into it. It holds lcx_rr_error, lcl_rr_derived_regen and lcl_rr_tcode_removal."},
+            {"title": "Add one INCLUDE line to the top include", "text": f"In LZFG_DXCSAGETOP add: INCLUDE lzfg_mcparchphrrc. Then activate the function group. A syntax error in the include shows up here."},
             {"title": "Create the function module ZFM_RR_TCODE_REMOVE", "text": f"SE37, function group {GROUP}. {_REMOTE}"},
             {"title": "Define the interface", "text": f"Use the Interface tab. {_BY_VALUE} The module has no classic exceptions, because pyrfc would turn them into one error for the whole call."},
             {"title": "Paste the body and activate", "text": "Paste the Function module body part and activate."},
         ],
         "parts": [
-            {"label": "Local classes", "file": "ZFM_RR_LOCAL_CLASSES.class.abap", "where": "Include LZFG_MCPARCHPHRRC (shared with ZFM_RR_DERIVED_REGENERATE)"},
+            {"label": "Local classes", "file": "ZFM_RR_LOCAL_CLASSES.class.abap", "where": "Include LZFG_DXCSAGERRC (shared with ZFM_RR_DERIVED_REGENERATE)"},
             {"label": "Function module body", "file": "ZFM_RR_TCODE_REMOVE.body.abap", "where": "SE37 > Source code tab, below the FUNCTION line"},
         ],
         "notes": [
@@ -332,13 +332,13 @@ CATALOG: dict[str, dict] = {
             "exceptions": [],
         },
         "create": [
-            {"title": "Create the local classes first", "text": "The classes are shared with ZFM_RR_TCODE_REMOVE. If you did not create include LZFG_MCPARCHPHRRC yet, follow the steps of that function module first."},
+            {"title": "Create the local classes first", "text": "The classes are shared with ZFM_RR_TCODE_REMOVE. If you did not create include LZFG_DXCSAGERRC yet, follow the steps of that function module first."},
             {"title": "Create the function module ZFM_RR_DERIVED_REGENERATE", "text": f"SE37, function group {GROUP}. {_REMOTE}"},
             {"title": "Define the interface", "text": f"Use the Interface tab. {_BY_VALUE} No classic exceptions."},
             {"title": "Paste the body and activate", "text": "Paste the Function module body part and activate."},
         ],
         "parts": [
-            {"label": "Local classes", "file": "ZFM_RR_LOCAL_CLASSES.class.abap", "where": "Include LZFG_MCPARCHPHRRC (shared with ZFM_RR_TCODE_REMOVE)"},
+            {"label": "Local classes", "file": "ZFM_RR_LOCAL_CLASSES.class.abap", "where": "Include LZFG_DXCSAGERRC (shared with ZFM_RR_TCODE_REMOVE)"},
             {"label": "Function module body", "file": "ZFM_RR_DERIVED_REGENERATE.body.abap", "where": "SE37 > Source code tab, below the FUNCTION line"},
         ],
         "notes": [
@@ -368,14 +368,14 @@ CATALOG: dict[str, dict] = {
         },
         "create": [
             {"title": f"Create the function group {GROUP} if it does not exist", "text": "See the function group guide."},
-            {"title": "Create the include for the local class", "text": f"Create include LZFG_MCPARCHPHSYC and add INCLUDE LZFG_MCPARCHPHSYC. to the main program of {GROUP}, next to the other class includes. It does not depend on them."},
-            {"title": "Paste the local class and activate", "text": "Paste the Local class part into LZFG_MCPARCHPHSYC, then activate. Expect to fix small syntax or typing issues on the first activation."},
+            {"title": "Create the include for the local class", "text": f"Create include LZFG_DXCSAGESYC and add INCLUDE LZFG_DXCSAGESYC. to the main program of {GROUP}, next to the other class includes. It does not depend on them."},
+            {"title": "Paste the local class and activate", "text": "Paste the Local class part into LZFG_DXCSAGESYC, then activate. Expect to fix small syntax or typing issues on the first activation."},
             {"title": "Create the function module ZFM_AUTH_REQ_LIST", "text": f"SE37, function group {GROUP}. {_REMOTE}"},
             {"title": "Define the interface", "text": f"Use the Interface tab. {_BY_VALUE}"},
             {"title": "Paste the body and activate", "text": "Then test it on ZFM_CHECK_JOB_STATUS: expect the three S_RFC rows only."},
         ],
         "parts": [
-            {"label": "Local class", "file": "ZFM_AUTH_REQ_LIST.class.abap", "where": "Include LZFG_MCPARCHPHSYC"},
+            {"label": "Local class", "file": "ZFM_AUTH_REQ_LIST.class.abap", "where": "Include LZFG_DXCSAGESYC"},
             {"label": "Function module body", "file": "ZFM_AUTH_REQ_LIST.body.abap", "where": "SE37 > Source code tab, below the FUNCTION line"},
         ],
         "notes": [

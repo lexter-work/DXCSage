@@ -29,7 +29,7 @@ class ScanAuth(Task):
     """Read-only. Lists every authorization one custom function module checks, following its calls."""
     name, Input, Output = "sap.scan_auth", ScanAuthIn, ScanAuthOut
     requirements = (FmExists(SCAN_FM, guide=GUIDE, source="ZFM_AUTH_REQ_LIST.txt"),
-                    FmAuthorized(SCAN_FM, group="ZFG_MCPARCHPH"))
+                    FmAuthorized(SCAN_FM, group="ZFG_DXCSAGE"))
 
     async def run(self, ctx, data):
         names = await ctx.rfc.names(ctx.system_id)

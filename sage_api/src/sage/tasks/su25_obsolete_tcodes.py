@@ -7,10 +7,10 @@ from sage.sap.requirements import FmAuthorized, FmExists
 from sage.tasks.base import Task
 
 START_FM, FETCH_FM = "ZFM_RR_TC_OBS_START", "ZFM_RR_TC_OBS_FETCH"
-START_GUIDE = ("Create ZFM_RR_TC_OBS_START in SE37 (function group ZFG_MCPARCHPH, remote-enabled) as in the attached source. "
+START_GUIDE = ("Create ZFM_RR_TC_OBS_START in SE37 (function group ZFG_DXCSAGE, remote-enabled) as in the attached source. "
                "It runs JOB_OPEN, JOB_SUBMIT and JOB_CLOSE inside SAP for the report PROFGEN_CORR_REPORT_2 (SU25 step 2D). "
                "The RFC user's role also needs S_BTCH_JOB (JOBACTION = RELE), S_BTCH_ADM (BTCADMIN = Y) and S_USER_AGR (ACTVT 03).")
-FETCH_GUIDE = ("Create ZFM_RR_TC_OBS_FETCH in SE37 (function group ZFG_MCPARCHPH, remote-enabled) as in the attached source. "
+FETCH_GUIDE = ("Create ZFM_RR_TC_OBS_FETCH in SE37 (function group ZFG_DXCSAGE, remote-enabled) as in the attached source. "
                "It reads the finished job's spool with RSPO_RETURN_ABAP_SPOOLJOB. Its LISTLINES table is typed SOLI_TAB.")
 REMOVED = "old entry will be deleted"
 
@@ -28,7 +28,7 @@ class StartScan(Task):
     """Schedules the SU25 step 2D report (obsolete transactions in role menus) as an immediate background job."""
     name, Input, Output, idempotent = "su25.start_obsolete_scan", StartIn, StartOut, False
     requirements = (FmExists(START_FM, guide=START_GUIDE, source="ZFM_RR_TC_OBS_START.txt"),
-                    FmAuthorized(START_FM, group="ZFG_MCPARCHPH"))
+                    FmAuthorized(START_FM, group="ZFG_DXCSAGE"))
 
     async def run(self, ctx, data):
         res = await ctx.rfc.call(ctx.system_id, START_FM, JOBNAME=data.job_name, VARIANT="")
@@ -76,7 +76,7 @@ class FetchResult(Task):
     """Reads the finished job's spool and extracts the (role, obsolete transaction) pairs SAP flagged for removal."""
     name, Input, Output = "su25.fetch_obsolete_result", FetchIn, FetchOut
     requirements = (FmExists(FETCH_FM, guide=FETCH_GUIDE, source="ZFM_RR_TC_OBS_FETCH.txt"),
-                    FmAuthorized(FETCH_FM, group="ZFG_MCPARCHPH"))
+                    FmAuthorized(FETCH_FM, group="ZFG_DXCSAGE"))
 
     async def run(self, ctx, data):
         res = await ctx.rfc.call(ctx.system_id, FETCH_FM, JOBNAME=data.job_name, JOBCOUNT=data.job_count)

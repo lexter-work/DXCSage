@@ -47,7 +47,7 @@ NOT CONFIRMED (ship it, verify before real use):
 
 STEP 1 — Function group (SE80 / SE37)
 ----------------------------------------
-Reuse ZFG_MCPARCHPH - all mcp_architecture_PH custom RFC function
+Reuse ZFG_DXCSAGE - all mcp_architecture_PH custom RFC function
 modules share this one group, regardless of which capability they
 belong to.
 
@@ -55,7 +55,7 @@ belong to.
 STEP 2 — Function module (SE37)
 ----------------------------------
   Function module: ZFM_CHECK_JOB_STATUS
-  Function group:  ZFG_MCPARCHPH
+  Function group:  ZFG_DXCSAGE
   Short text:      Read TBTCO status for one background job (NO hdbsql/SSH)
 
   Attributes tab:

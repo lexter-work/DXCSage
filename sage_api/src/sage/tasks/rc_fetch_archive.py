@@ -5,7 +5,7 @@ from pydantic import BaseModel
 from sage.sap.requirements import FmAuthorized, FmExists
 from sage.tasks.base import Task
 
-GUIDE = ("Create ZFM_RC_FETCH_ANALYSIS in SE37 (function group ZFG_MCPARCHPH, remote-enabled). The attached source says which "
+GUIDE = ("Create ZFM_RC_FETCH_ANALYSIS in SE37 (function group ZFG_DXCSAGE, remote-enabled). The attached source says which "
          "internal call builds the ZIP and must be confirmed in a debugger on this system. Not verified on a live system.")
 
 
@@ -23,7 +23,7 @@ class FetchArchiveOut(BaseModel):
 class FetchArchive(Task):
     name, Input, Output = "rc.fetch_archive", FetchArchiveIn, FetchArchiveOut
     requirements = (FmExists("ZFM_RC_FETCH_ANALYSIS", guide=GUIDE, source="ZFM_RC_FETCH_ANALYSIS.txt"),
-                    FmAuthorized("ZFM_RC_FETCH_ANALYSIS", group="ZFG_MCPARCHPH"))
+                    FmAuthorized("ZFM_RC_FETCH_ANALYSIS", group="ZFG_DXCSAGE"))
 
     async def run(self, ctx, data):
         res = await ctx.rfc.call(ctx.system_id, "ZFM_RC_FETCH_ANALYSIS", JOBNAME=data.job_name, JOBCOUNT=data.job_count)

@@ -22,14 +22,14 @@ released (no COMMIT WORK is issued - the standard UI path does not either).
 
 SETUP (SE80/SE37, local object $TMP)
 ------------------------------------
-1. Function group: reuse ZFG_MCPARCHPH (create it if no other capability's RFC
+1. Function group: reuse ZFG_DXCSAGE (create it if no other capability's RFC
    setup has yet). Never a per-capability group.
 2. Add the local class LCL_RC_NOTES_DOWNLOAD (STEP 1) to the function group's include
-   LZFG_MCPARCHPHRCC (create that include and add its INCLUDE statement to the main
-   program, next to LZFG_MCPARCHPHRRC, if it does not exist yet), then activate it.
+   LZFG_DXCSAGERCC (create that include and add its INCLUDE statement to the main
+   program, next to LZFG_DXCSAGERRC, if it does not exist yet), then activate it.
    It is a local class, so no global class and no class text elements: the messages are
    plain literals in the code.
-3. Create function module ZFM_RC_NOTES_DOWNLOAD in ZFG_MCPARCHPH, processing
+3. Create function module ZFM_RC_NOTES_DOWNLOAD in ZFG_DXCSAGE, processing
    type "Remote-Enabled Module" (Attributes tab), and define the interface in
    the editor (STEP 2 table). Paste only the body of STEP 2.
    An earlier single-FM version failed the TS3 syntax check with fragments of

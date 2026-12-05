@@ -99,7 +99,7 @@ NOT CONFIRMED:
 
 STEP 1 — Function group (SE80 / SE37)
 ----------------------------------------
-Reuse ZFG_MCPARCHPH - all mcp_architecture_PH custom RFC function
+Reuse ZFG_DXCSAGE - all mcp_architecture_PH custom RFC function
 modules share this one group, regardless of which capability they
 belong to.
 
@@ -107,7 +107,7 @@ belong to.
 STEP 2 — Function module (SE37)
 ----------------------------------
   Function module: ZFM_RR_TC_OBS_START
-  Function group:  ZFG_MCPARCHPH
+  Function group:  ZFG_DXCSAGE
   Short text:      Schedule PROFGEN_CORR_REPORT_2 (SU25 2D) as an immediate background job (NO XBP)
 
   Attributes tab:

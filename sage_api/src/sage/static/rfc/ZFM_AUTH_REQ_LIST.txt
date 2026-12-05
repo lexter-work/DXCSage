@@ -29,7 +29,7 @@ Static mode (IV_MODE = 'S'):
        - PERFORM <form> (forms are looked up in the includes of the same function group)
        - any custom global class named Z*CL_* / Y*CL_* in a statement, and any local class
          LCL_* defined in an include of the same function group (e.g. the classes in
-         LZFG_MCPARCHPHRRC and LZFG_MCPARCHPHRCC). The WHOLE class is scanned, not only the method actually
+         LZFG_DXCSAGERRC and LZFG_DXCSAGERCC). The WHOLE class is scanned, not only the method actually
          called - a deliberate over-approximation, so a method the FM never reaches can
          add a row.
   5. Everything it cannot follow is returned in "unresolved" with a reason: dynamic
@@ -49,26 +49,26 @@ JSON RETURNED IN EV_JSON
 {
   "rows": [
     {"auth_object": "S_BTCH_JOB", "auth_field": "JOBACTION", "auth_values": "RELE",
-     "source": "STATIC:LZFG_MCPARCHPHRCC:140", "depth": 1,
+     "source": "STATIC:LZFG_DXCSAGERCC:140", "depth": 1,
      "callee_path": "ZFM_RC_NOTES_DOWNLOAD>CLASS LCL_RC_NOTES_DOWNLOAD"}
   ],
-  "unresolved": ["CALL FUNCTION <LV_FM> (dynamic name, line in LZFG_MCPARCHPHU01)"]
+  "unresolved": ["CALL FUNCTION <LV_FM> (dynamic name, line in LZFG_DXCSAGEU01)"]
 }
 source is "RFC_CALL" for the S_RFC rows and "STATIC:<include>:<line>" for the rest.
 
 
 SETUP (SE80/SE37, local object $TMP)
 ------------------------------------
-STEP 1. Function group: reuse ZFG_MCPARCHPH (create it if no other capability's RFC
+STEP 1. Function group: reuse ZFG_DXCSAGE (create it if no other capability's RFC
         setup has yet). Never a per-capability group.
 
-STEP 2. Create the include LZFG_MCPARCHPHSYC for the local class LCL_AUTH_REQ_LIST (code
+STEP 2. Create the include LZFG_DXCSAGESYC for the local class LCL_AUTH_REQ_LIST (code
         below) and add its INCLUDE statement to the function group's main program, next to
-        the other class includes (LZFG_MCPARCHPHRRC, LZFG_MCPARCHPHRCC). It does not depend on
+        the other class includes (LZFG_DXCSAGERRC, LZFG_DXCSAGERCC). It does not depend on
         the classes in them. A local class is visible to every function module of
-        ZFG_MCPARCHPH. Activate the include.
+        ZFG_DXCSAGE. Activate the include.
 
-STEP 3. Create function module ZFM_AUTH_REQ_LIST in ZFG_MCPARCHPH, processing type
+STEP 3. Create function module ZFM_AUTH_REQ_LIST in ZFG_DXCSAGE, processing type
         "Remote-Enabled Module" (Attributes tab). Define the interface (all PASS BY
         VALUE) and paste only the body:
 
@@ -130,13 +130,13 @@ STEP 5. Trace mode (open): the authorization trace (ST01 / STAUTHTRACE) is not r
 
 AUTHORIZATIONS THIS FM NEEDS ITSELF
 -----------------------------------
-  - Calling user:  S_RFC  (RFC_TYPE FUNC, RFC_NAME ZFG_MCPARCHPH, ACTVT 16)
+  - Calling user:  S_RFC  (RFC_TYPE FUNC, RFC_NAME ZFG_DXCSAGE, ACTVT 16)
   - Inside the FM: S_DEVELOP (ACTVT 03, OBJTYPE FUGR, other fields dummy). It is
     checked before any source is read, so the RFC user cannot be used to read code it
     could not display in SE80.
 
 
-LOCAL CLASS LCL_AUTH_REQ_LIST (include LZFG_MCPARCHPHSYC)
+LOCAL CLASS LCL_AUTH_REQ_LIST (include LZFG_DXCSAGESYC)
 -------------------------------------------------------
 ```abap
 CLASS lcl_auth_req_list DEFINITION

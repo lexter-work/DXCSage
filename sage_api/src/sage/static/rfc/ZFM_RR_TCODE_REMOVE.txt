@@ -20,11 +20,11 @@
 *&
 *& INSTALL ORDER (same in all three files - do the steps in this order):
 *&   Before step 1 (nothing to paste): work in the Z package that already holds function
-*&   group ZFG_MCPARCHPH (not $TMP), so every object lands on one transport. The function
+*&   group ZFG_DXCSAGE (not $TMP), so every object lands on one transport. The function
 *&   group is shared by all custom FMs and already exists - do NOT create it.
 *&   There are NO global classes: all logic sits in local classes of the function group.
-*&   1. Include LZFG_MCPARCHPHRRC in ZFG_MCPARCHPH (local classes)     in ZFM_RR_LOCAL_CLASSES.txt
-*&   2. One INCLUDE line in the top include LZFG_MCPARCHPHTOP          in ZFM_RR_LOCAL_CLASSES.txt
+*&   1. Include LZFG_DXCSAGERRC in ZFG_DXCSAGE (local classes)     in ZFM_RR_LOCAL_CLASSES.txt
+*&   2. One INCLUDE line in the top include LZFG_DXCSAGETOP          in ZFM_RR_LOCAL_CLASSES.txt
 *&   3. FM ZFM_RR_DERIVED_REGENERATE                                   in ZFM_RR_DERIVED_REGENERATE.txt
 *&   4. FM ZFM_RR_TCODE_REMOVE                                         in ZFM_RR_TCODE_REMOVE.txt  <== THIS FILE
 *&   Activate the function group after steps 1-2 (a syntax error in the include shows up
@@ -45,7 +45,7 @@
 
 *======================================================================*
 * >>> BEGIN STEP 4 of 4: Function module ZFM_RR_TCODE_REMOVE
-*     1. SE37 -> create ZFM_RR_TCODE_REMOVE in function group ZFG_MCPARCHPH
+*     1. SE37 -> create ZFM_RR_TCODE_REMOVE in function group ZFG_DXCSAGE
 *     2. Attributes tab: Remote-Enabled Module
 *     3. Import/Export tabs: use the Interface table in ABAP Objects.
 *        Tick Pass Value on every parameter.
