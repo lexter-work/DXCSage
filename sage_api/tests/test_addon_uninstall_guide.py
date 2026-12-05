@@ -127,7 +127,7 @@ async def test_list_mode_reads_once_and_splits_only_when_a_read_is_cut(db, audit
     fake_rfc.tables["CVERS"] += [{"COMPONENT": f"ADD{i:02}", "RELEASE": "100"} for i in range(40)]
     out = await run(db, audit, rfc, settings_store, tmp_path, [])
     steps = await db.fetchall("SELECT json_extract(input,'$.table') AS t FROM tool_steps WHERE kind='task' ORDER BY seq")
-    assert [s["t"] for s in steps] == ["CVERS", "PAT03", "PAT08"] and len(out.components) == 42
+    assert [s["t"] for s in steps] == ["CVERS", "PAT03", "PAT08", "PAT03"] and len(out.components) == 42       # the last: why 40 have none
     slim = out.model_dump(mode="json")["components"][0]
     assert set(slim) == {"component", "category", "release", "current_patch", "reason"}          # nothing empty goes to the model
 
@@ -162,13 +162,49 @@ async def test_a_cut_object_read_is_split_until_one_package_alone_is_cut(db, aud
     async def task(cls, data):
         n = data.where.count("DEVCLASS = ")
         seen.append(n)
-        return cls.Output(rows=[], truncated=n > 1 or "'C'" in data.where)
+        return cls.Output(rows=[], truncated="LIKE" not in data.where and (n > 1 or "'C'" in data.where))
     ctx.task = task
-    assert await SapAddonUninstallGuide()._objects(ctx, ["A", "B", "C"]) == ([], True) and seen == [3, 1, 2, 1, 1]
-    assert await SapAddonUninstallGuide()._objects(ctx, ["A", "B"]) == ([], False)
+    assert await SapAddonUninstallGuide()._objects(ctx, ["A", "B", "C"]) == ([], [], True, True) and seen == [3, 1, 2, 1, 1, 1]     # the last: custom candidates of C
+    assert await SapAddonUninstallGuide()._objects(ctx, ["A", "B"]) == ([], [], False, True)
 
 
 def test_a_cut_object_list_is_never_low_risk():
     level, factors = risk(0, objects=5000, partial=True)
     assert level == "UNKNOWN" and "objects that were read" in factors[0]
     assert risk(3, objects=5000, partial=True)[0] == "UNKNOWN" and risk(60, objects=5000, partial=True)[0] == "HIGH"
+
+
+async def test_custom_objects_of_a_package_too_big_to_list_are_still_all_found(db, audit, rfc, settings_store, fake_rfc, tmp_path):
+    world(fake_rfc)
+    await settings_store.set("sap.rowcount_cap", 20, "t")
+    fake_rfc.tables["TADIR"] = ([tadir("TABL", f"STD{i}", "GBX01HR5", "SAP") for i in range(30)]
+                                + [tadir("CLAS", "ZCL_LAST", "GBX01HR5"), tadir("SICF", "ymine", "GBX01HR5")])
+    g = (await run(db, audit, rfc, settings_store, tmp_path, ["GBX01HR5"])).components[0]
+    assert (g.objects_total, g.objects_truncated, g.custom_objects, g.risk) == (20, True, 2, "LOW")
+    assert any("Custom objects were read separately and are complete" in f for f in g.risk_factors)
+
+
+async def test_a_category_is_saved_and_rates_the_component_the_same_next_time(db, audit, rfc, settings_store, fake_rfc, tmp_path):
+    world(fake_rfc)
+
+    async def once(*cl):
+        await db.execute("DELETE FROM tool_steps")                      # a new call, not a replay
+        ctx = await make_ctx(db, audit, rfc, settings_store, tmp_path, Clock())
+        return await SapAddonUninstallGuide().run(ctx, AddonInput(system_name="TS3", components=["GBX01HR5", "PERSONAS"], classifications=list(cl)))
+    await once(Classification(component="GBX01HR5", category="sap_core"), Classification(component="PERSONAS", category="unknown"))
+    assert list(await settings_store.get("addon.categories")) == ["GBX01HR5"]          # "unknown" is not kept
+    out = await once(Classification(component="GBX01HR5", category="sap_optional"))
+    g = next(c for c in out.components if c.component == "GBX01HR5")
+    assert (g.classification.category, g.risk) == ("sap_core", "HIGH") and "Saved categories were used for GBX01HR5" in out.note
+    assert "CLASSIFICATION NEEDED for: PERSONAS." in out.next_step
+    await settings_store.set("addon.categories", {"GBX01HR5": {"category": "nonsense"}, "PERSONAS": "x"}, "admin")      # a bad edit is ignored
+    assert "CLASSIFICATION NEEDED for: GBX01HR5, PERSONAS." in (await once()).next_step
+
+
+async def test_a_component_without_a_current_patch_says_what_pat03_holds(db, audit, rfc, settings_store, fake_rfc, tmp_path):
+    world(fake_rfc)
+    fake_rfc.tables["CVERS"] += [{"COMPONENT": c, "RELEASE": "101"} for c in ("NONE", "OTHER")]
+    fake_rfc.tables["PAT03"].append({"COMPONENT": "OTHER", "COMP_REL": "101", "PATCH": "X", "TO_REL": "101", "STATUS": "N", "PATCH_TYPE": "COP"})
+    out = await run(db, audit, rfc, settings_store, tmp_path, [])
+    by = {c.component: c.reason for c in out.components}
+    assert "no entry at all" in by["NONE"] and "release 101 type COP status N x1" in by["OTHER"]

@@ -39,6 +39,7 @@ const labels: Record<string, string> = {
   'workflows.disabled': 'Disabled workflows',
   'readiness.prerequisite_notes': 'Readiness Check SAP Notes',
   'addon.protected_components': 'Protected SAP components',
+  'addon.categories': 'Saved add-on categories',
   'sod.matrix': 'Segregation of duties rules',
   'rolechange.max_entries': 'Role change entry limit',
   'rolechange.policy': 'Role change policy',
@@ -120,6 +121,7 @@ function valueSummary({ key, value }: Setting) {
       : key === 'sod.matrix' && 'conflicts' in value ? value.conflicts : value
     const label = countLabels[key]
     const entries = Object.values(value)
+    if (key === 'addon.categories') return `${entries.length} ${entries.length === 1 ? 'component' : 'components'}`
     if (key === 'providers.models' && !Array.isArray(value) && entries.every(Array.isArray)) {
       const size = entries.flat().length
       return `${size} ${size === 1 ? 'model' : 'models'}`

@@ -24,6 +24,7 @@ DEFAULTS: dict = {
     "workflows.disabled": [],
     "addon.protected_components": ["SAP_BASIS", "SAP_ABA", "SAP_GWFND", "SAP_UI", "S4CORE", "S4COREOP", "S4DEPREC", "S4FND",
                                    "EA-DFPS", "EA-PS", "FI-CAX", "SAP_BW"],
+    "addon.categories": {},          # category the model judged for an add-on, kept so later runs rate it the same
     "email.enabled": False,
     "email.smtp_host": "",
     "email.smtp_port": 587,

@@ -98,6 +98,12 @@ export const SETTINGS_HELP: Record<string, SettingHelp> = {
     fallback: 'The twelve core S/4HANA components: SAP_BASIS, SAP_ABA, SAP_GWFND, SAP_UI, S4CORE, S4COREOP, S4DEPREC, S4FND, EA-DFPS, EA-PS, FI-CAX, SAP_BW.',
     effect: 'Read when a guide starts. A listed component is reported as protected and gets no work order. Remove a name only if you are sure the component is not core on your systems.',
   },
+  'addon.categories': {
+    summary: 'The category judged for each add-on, reused so the uninstall guide rates a component the same every time.',
+    format: 'JSON object by component name, for example {"UIBAS001": {"category": "sap_core", "confidence": "medium", "reason": "..."}}. Categories: sap_core, industry_solution, sap_optional, partner_or_customer, unknown.',
+    fallback: '{} (nothing saved yet)',
+    effect: 'The guide saves the first judgment of a component and uses it for every system after that. Change an entry to correct it, or remove it to have it judged again.',
+  },
   'email.enabled': {
     summary: 'Turns the sending of state emails on or off.',
     format: 'true or false.',
