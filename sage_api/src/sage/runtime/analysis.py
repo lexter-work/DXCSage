@@ -10,9 +10,31 @@ from sage.tasks.agent_analyze import AgentAnalyze, AnalyzeIn
 log = logging.getLogger("sage.analysis")
 
 
+MODEL_ROWS = 5        # impact rows per check and component that a model reads; the stored result and the file keep all
+
+
+def for_model(output: str) -> str:
+    """The result as a model reads it: the long evidence lists of impact checks are cut to a sample."""
+    if '"impact_checks"' not in output:
+        return output
+    try:
+        data = json.loads(output)
+        for check in data["impact_checks"]:
+            for impact in check["components"].values():
+                rows = impact.get("rows") or []
+                if len(rows) > MODEL_ROWS:
+                    impact["rows"], impact["rows_not_shown_here"] = rows[:MODEL_ROWS], len(rows) - MODEL_ROWS
+                for key in [k for k, v in impact.items() if v in ("", [], False)]:
+                    del impact[key]
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return output
+    return json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+
+
 def tool_content(output: str, analysis) -> str:
     """What the chat model gets as the tool result: the workflow result, then the findings if there are any."""
     a = json.loads(analysis) if isinstance(analysis, str) else analysis
+    output = for_model(output)
     if not a or a.get("status") not in ("done", "unchanged"):
         return output
     return f"{output}\n\nAgent analysis by {a['agent']} (AI-generated):\n{a['text']}"
@@ -64,7 +86,7 @@ async def analyze(*, db, profiles, ctx, cls, name, call_id, scheduled, data, out
         if done is None:
             res = await ctx.task(AgentAnalyze, AnalyzeIn(
                 agent_id=agent["id"], provider=agent["provider"], model=agent["model"], instructions=agent["instructions"], max_tokens=agent["max_tokens"],
-                workflow=name, description=cls.description, advice=cls.analysis_advice, input=data.model_dump_json(), result=output))
+                workflow=name, description=cls.description, advice=cls.analysis_advice, input=data.model_dump_json(), result=for_model(output)))
             done = {**record, "status": "done", "text": res.text, "tokens_in": res.tokens_in, "tokens_out": res.tokens_out}
     except RunCancelled:
         done = {**record, "status": "interrupted", "error": "Cancelled."}

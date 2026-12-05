@@ -48,6 +48,17 @@ class CheckContext:
         return await self._ctx.task(task_cls, data, replay_rfc_error=True)
 
 
+def verdict(results: list[CheckResult], component: str, inventory_ok: bool) -> tuple[str, list[str], list[str]]:
+    """(verdict, checks that found something, checks with a gap) from the facts alone. "no_effect_found" needs every
+    check to have looked at everything, on a component whose objects are all known."""
+    seen = [(r.title, r.components[component]) for r in results]
+    effects = [title for title, i in seen if i.status == "found"]
+    gaps = [title for title, i in seen if i.status == "not_checked" or i.truncated and (i.status != "found" or i.reason)]
+    if effects:
+        return "effects_found", effects, gaps
+    return ("no_effect_found" if seen and inventory_ok and not gaps else "incomplete"), effects, gaps
+
+
 async def run_checks(ctx, checks, components: tuple[Component, ...]) -> list[CheckResult]:
     if not components:
         return []

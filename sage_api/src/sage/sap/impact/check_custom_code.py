@@ -14,7 +14,8 @@ HEADERS = ("Caller type", "Caller", "Add-on object type", "Add-on object", "SAP 
 TABLES = ("WBCROSSGT", "CROSS", "D010TAB", "D010INC", "TFDIR", "TADIR", "TDEVC")
 TASKS = (ReadTable,)
 
-BATCH_SIZE = 40
+BATCH_SIZE = 100
+LIKE_BATCH = 40        # LIKE conditions are longer than equalities
 GLOBAL_TYPES = frozenset({"CLAS", "INTF", "TABL", "VIEW", "DTEL", "TTYP"})
 SUPPORTED_TYPES = GLOBAL_TYPES | {"FUGR", "FUNC", "PROG"}
 FUNCTION_FIELDS = ["FUNCNAME", "PNAME", "INCLUDE"]
@@ -42,7 +43,7 @@ class IndexReads:
 
     async def type_members(self, names):
         """Read qualified names such as CLASS\\ME:METHOD and TABLE\\TY:FIELD."""
-        pending = deque(names[i:i + BATCH_SIZE] for i in range(0, len(names), BATCH_SIZE))
+        pending = deque(names[i:i + LIKE_BATCH] for i in range(0, len(names), LIKE_BATCH))
         while pending:
             batch = pending.popleft()
             patterns = [name.replace("'", "''").replace("#", "##").replace("_", "#_").replace("%", "#%")

@@ -267,6 +267,9 @@ def auth_requirements(r: Report):
         r.table("Errors", ["Workflow", "Error"], errors, [30, 120], empty="")
 
 
+CHAT_ROWS = 10        # impact rows per component in the chat and its export; the file keeps all
+
+
 def addon(r: Report):
     o = r.out
     r.use(*o.keys())
@@ -279,13 +282,17 @@ def addon(r: Report):
     high = [c["component"] for c in comps if c.get("risk") == "HIGH"]
     if not o.get("listed_only"):                       # a list checks no risk
         r.fact("High risk", _join(high) or "none", "bad" if high else "good")
+    for key, label, tone in (("effects_found", "Effects found", "bad"), ("incomplete", "Impact incomplete", "warn"), ("no_effect_found", "No effect found", "good")):
+        names = [c["component"] for c in comps if c.get("impact") == key]
+        if names:
+            r.fact(label, _join(names), tone)
     r.bullets("Note", [o["note"]] if o.get("note") else [])
-    r.table("Components", ["Component", "Result", "Release", "Current patch", "Deinstall class", "Risk", "Packages", "Repository objects", "Custom objects", "AI category (judgment)", "Confidence", "AI reason", "Why"],
-            [[c["component"], CATEGORY.get(c["category"], c["category"]).upper(), c.get("release", ""), c.get("current_patch", ""), c.get("deinstall_plugin", ""), c.get("risk", ""),
+    r.table("Components", ["Component", "Result", "Release", "Current patch", "Deinstall class", "Impact", "Effects in", "Gaps in", "Risk", "Packages", "Repository objects", "Custom objects", "AI category (judgment)", "Confidence", "AI reason", "Why"],
+            [[c["component"], CATEGORY.get(c["category"], c["category"]).upper(), c.get("release", ""), c.get("current_patch", ""), c.get("deinstall_plugin", ""), (c.get("impact") or "").replace("_", " ").upper(), ", ".join(c.get("effects") or []), ", ".join(c.get("gaps") or []), c.get("risk", ""),
               c.get("packages"), c.get("objects_total"), c.get("custom_objects"),
               AI_CATEGORY.get((c.get("classification") or {}).get("category"), ""), (c.get("classification") or {}).get("confidence", ""), (c.get("classification") or {}).get("reason", ""),
               c.get("reason", "")] for c in comps],
-            [16, 20, 10, 14, 30, 9, 10, 12, 10, 30, 11, 50, 60], tone=("Result", "Risk"))
+            [16, 20, 10, 14, 30, 18, 40, 40, 9, 10, 12, 10, 30, 11, 50, 60], tone=("Result", "Impact", "Risk"))
     r.table("Risk factors", ["Component", "Risk", "Factor"], [[c["component"], c.get("risk", ""), f] for c in comps for f in c.get("risk_factors") or []], [16, 9, 110],
             tone=("Risk",), empty="No risk factors.")
     typed = [(c["component"], c["objects_by_type"]) for c in comps if c.get("objects_by_type")]
@@ -312,9 +319,13 @@ def addon(r: Report):
         if title in used_titles:
             title = f"{title} ({check['name']})"
         used_titles.add(title)
-        rows = [[name, *row] for name, impact in check["components"].items() for row in impact.get("rows", [])]
+        found = [(name, impact.get("rows") or []) for name, impact in check["components"].items()]
+        rows = [[name, *row] for name, some in found for row in some]
         if rows:
-            r.table(title, ["Component", *check["headers"]], rows)
+            head = ["Component", *check["headers"]]
+            short = [[name, *row] for name, some in found for row in some[:CHAT_ROWS]]
+            short += [[name, f"... {len(some) - CHAT_ROWS} more in the report file", *[""] * (len(head) - 2)] for name, some in found if len(some) > CHAT_ROWS]
+            r.table(title, head, rows, short=(head, short))
 
 
 def policy_record(r: Report):

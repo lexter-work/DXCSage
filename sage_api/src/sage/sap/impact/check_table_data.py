@@ -12,7 +12,7 @@ TABLES = ("DD02L",)
 TASKS = (ReadTable, TableHasRows)
 
 MAX_PROBES = 100
-CATALOG_BATCH = 30
+CATALOG_BATCH = 100
 CLIENT_SCOPE = "Client-dependent tables are checked only in the RFC logon client."
 
 

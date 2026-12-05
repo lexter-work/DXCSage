@@ -6,7 +6,9 @@ from openpyxl import load_workbook
 
 from sage.chat_export import _call
 from sage.reports import build, view
-from sage.sap.impact import Impact, discover_checks
+from sage.runtime.analysis import tool_content
+from sage.sap.impact import Impact, discover_checks, verdict
+from sage.sap.impact.base import CheckResult as ImpactCheck
 from sage.sap.requirements import CheckEnv, CheckResult
 from sage.sap.rfc import RfcError
 from sage.tasks.sap_read_table import ReadTable, ReadTableIn
@@ -132,3 +134,35 @@ def test_legacy_and_impact_results_share_the_report_layout():
     book = load_workbook(BytesIO(build(workflow, meta, {}, raw)))
     assert "Dummy references" in book.sheetnames and "Work order A" not in book.sheetnames
     assert book["Summary"]["A1"].value == "Add-on uninstall analysis"
+
+
+def test_the_verdict_comes_from_the_checks_alone():
+    def checks(*impacts):
+        return [ImpactCheck(name=f"c{n}", title=f"C{n}", headers=(), components={"A": i}) for n, i in enumerate(impacts)]
+    none, found = Impact(status="none"), Impact(status="found", total=60, truncated=True)      # only a sample is cut
+    unread = Impact(status="not_checked", reason="denied")
+    assert verdict(checks(none, found), "A", True) == ("effects_found", ["C1"], [])
+    assert verdict(checks(unread, found), "A", True) == ("effects_found", ["C1"], ["C0"])
+    assert verdict(checks(none, unread), "A", True)[0] == "incomplete"
+    assert verdict(checks(none), "A", False)[0] == "incomplete" and verdict([], "A", True)[0] == "incomplete"     # no objects known, or nothing looked
+    assert verdict(checks(none), "A", True) == ("no_effect_found", [], [])
+
+
+def test_a_model_reads_a_sample_of_the_impact_rows_and_the_file_keeps_all():
+    rows = [[f"Z{i}"] for i in range(50)]
+    raw = json.dumps({"system": "TS3", "note": "n", "components": [{"component": "A", "category": "uninstallable", "impact": "effects_found", "effects": ["Dummy"]}],
+                      "impact_checks": [{"name": "d", "title": "Dummy", "headers": ["Object"], "components": {"A": {
+                          "status": "found", "summary": "s", "total": 50, "rows": rows, "truncated": False, "reason": ""}}}]})
+    seen = json.loads(tool_content(raw, None))["impact_checks"][0]["components"]["A"]
+    assert len(seen["rows"]) == 5 and seen["rows_not_shown_here"] == 45 and "reason" not in seen and tool_content("plain", None) == "plain"
+    meta = {"workflow": SapAddonUninstallGuide.name, "status": "ok", "call_id": 1, "run_id": 1}
+    tables = {t["name"]: t for t in view(meta["workflow"], meta, {}, raw)["tables"]}
+    assert len(tables["Dummy"]["rows"]) == 11 and "40 more" in tables["Dummy"]["rows"][-1][1] and "Impact" in tables["Components"]["headers"]
+    assert load_workbook(BytesIO(build(meta["workflow"], meta, {}, raw)))["Dummy"].max_row == 51
+
+
+def test_only_the_eligibility_tables_can_block_the_workflow():
+    levels = {r.key: r.level for r in SapAddonUninstallGuide.requirements() if r.kind == "table_readable"}
+    assert len(SapAddonUninstallGuide.checks) == 7
+    assert all(levels[t] == "fail" for t in ("CVERS", "PAT03", "PAT08", "TADIR"))
+    assert all(levels[t] == "warn" for t in ("WBCROSSGT", "AGR_USERS", "TBTCP", "DD02L", "ICFSERVICE", "E071"))

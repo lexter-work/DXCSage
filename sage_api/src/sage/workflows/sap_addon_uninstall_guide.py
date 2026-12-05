@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field, ValidationError, model_serializer
 
 from sage.runtime.errors import WorkflowFailed
 from sage.sap.addon import CATEGORIES, COMPONENT_RE, HASH_NAMED, PACKAGE_RE, PATCH_TYPES, current_patch, is_custom, normalize, risk
-from sage.sap.impact import ProbeImpactTable, discover_checks, run_checks
+from sage.sap.impact import ProbeImpactTable, discover_checks, run_checks, verdict
 from sage.sap.impact.base import CheckResult, Component, any_value, read_all
 from sage.sap.requirements import TableReadable
 from sage.tasks.addon_categories import KEY as CATEGORIES_KEY, SaveAddonCategories, SaveIn
@@ -48,6 +48,9 @@ class ComponentReport(BaseModel):
     objects_truncated: bool = False
     risk: str = ""
     risk_factors: list[str] = []
+    impact: str = ""                  # effects_found | no_effect_found | incomplete: from the checks alone
+    effects: list[str] = []           # titles of the checks that found something
+    gaps: list[str] = []              # titles of the checks that could not look at everything
     reason: str
 
     @model_serializer(mode="wrap")
@@ -120,12 +123,15 @@ class SapAddonUninstallGuide(Workflow):
     analysis_tier = "deep"
     default_agent = "Risk Reviewer"
     analysis_advice = ("Report SAINT eligibility, observed impact, risk, and gaps in coverage for each component. "
+                       "Start from `impact` (effects_found, no_effect_found, incomplete): name the effects first, then what could not be checked. "
+                       "no_effect_found never means safe to uninstall. Impact rows are samples: give totals, not lists. "
                        "Keep the analysis read-only. Do not provide uninstall instructions, an execution order, or a change plan.")
     name = "sap_addon_uninstall_guide"
     slash_command = True
     description = ("Read-only add-on uninstall analysis. Without components, list installed add-ons and their recorded SAINT eligibility. "
                    "For up to 10 named components, show PAT08 eligibility, the deinstallation plugin class, affected packages, repository and "
-                   "custom object counts, risk, and available impact findings. Report gaps in coverage. Do not propose removal actions. "
+                   "custom object counts, risk, and what points at the component: custom code, roles and users, background jobs, table data, append "
+                   "structures, interfaces and open transports, with an impact verdict. Report gaps in coverage. Do not propose removal actions. "
                    "When asked to classify a component, call again with `classifications` to include the AI judgment in the risk assessment. "
                    "Saved classifications are reused in later analyses.")
     schedulable = True
@@ -257,8 +263,14 @@ class SapAddonUninstallGuide(Workflow):
                 ". Give a confidence (high, medium, low) and a reason of one sentence. If the evidence is not enough, use unknown. Then call this workflow again with the "
                 "same components and a `classifications` list. Say clearly to the user that the category is your judgment, not a fact from the system.") if open_ else ""
         impacts = await run_checks(ctx, self.checks, tuple(impact_inputs))
-        coverage = "Additional impact findings are limited to the checks shown. " if impacts else (
-            "Component dependencies and open transports are outside the available analysis. ")
+        read = {i.name: i for i in impact_inputs}
+        for r in out:
+            if r.component in read:
+                item = read[r.component]
+                r.impact, r.effects, r.gaps = verdict(impacts, r.component, bool(item.objects) and item.objects_complete)
+        coverage = (("Findings are limited to the checks shown. 'No effect found' never means safe to uninstall: dynamic calls, "
+                     "external callers and usage history cannot be seen. ") if impacts else "Open transports and other impact are not checked. ")
+        coverage += "Dependencies between components are not checked. "
         return AddonOutput(system=sid, components=out, next_step=step, impact_checks=impacts, note=(
             "This is a read-only analysis. " + coverage + "An AI category is a judgment and can only raise the risk. "
             "Objects are counted in the packages TDEVC assigns to the component. A custom object has a Z or Y name "

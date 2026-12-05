@@ -12,9 +12,9 @@ from openpyxl.utils import get_column_letter
 from sage.report import _cell, _is_container, _label, _Names, _Parts, _pairs, _put, _widths, _write, add_analysis
 
 RED, AMBER, GREEN = "B3261E", "8A5A00", "1E6B34"
-TONES = {**dict.fromkeys(("CRITICAL", "ERROR", "FAILED", "FAIL", "HIGH", "POSSIBLE_HANG", "PROCESS_DEAD", "BLOCKED", "NOT READY", "MISSING", "NO", "NEW", "NOT UNINSTALLABLE"), RED),
-         **dict.fromkeys(("MEDIUM", "WARNING", "PENDING", "REVIEW", "UNKNOWN", "WAITING_INPUT", "OFFLINE", "NOT IMPLEMENTED", "NOT RUN", "PROTECTED", "NO CURRENT PATCH FOUND"), AMBER),
-         **dict.fromkeys(("OK", "COMPLETED", "SUCCESS", "LOW", "DONE", "READY", "IMPLEMENTED", "REVIEWED", "YES", "RUNNING", "UNINSTALLABLE"), GREEN)}
+TONES = {**dict.fromkeys(("CRITICAL", "ERROR", "FAILED", "FAIL", "HIGH", "POSSIBLE_HANG", "PROCESS_DEAD", "BLOCKED", "NOT READY", "MISSING", "NO", "NEW", "NOT UNINSTALLABLE", "EFFECTS FOUND"), RED),
+         **dict.fromkeys(("MEDIUM", "WARNING", "PENDING", "REVIEW", "UNKNOWN", "WAITING_INPUT", "OFFLINE", "NOT IMPLEMENTED", "NOT RUN", "PROTECTED", "NO CURRENT PATCH FOUND", "INCOMPLETE"), AMBER),
+         **dict.fromkeys(("OK", "COMPLETED", "SUCCESS", "LOW", "DONE", "READY", "IMPLEMENTED", "REVIEWED", "YES", "RUNNING", "UNINSTALLABLE", "NO EFFECT FOUND"), GREEN)}
 SEVERITY = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3}
 SHEET_HEAD = PatternFill("solid", fgColor="D9D9DE")
 BAND = PatternFill("solid", fgColor="F2F2F4")

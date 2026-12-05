@@ -12,7 +12,7 @@ TASKS = (ReadTable,)
 _ACTIVE = "AS4LOCAL = 'A' AND AS4VERS = '0000'"
 _APPEND = f"TABCLASS = 'APPEND' AND {_ACTIVE}"
 _TABLE_CLASSES = {"TRANSP", "POOL", "CLUSTER"}
-_BATCH_SIZE = 30
+_BATCH_SIZE = 100
 
 
 async def run(ctx, components: tuple[Component, ...]) -> dict[str, Impact]:

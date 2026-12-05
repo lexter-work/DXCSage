@@ -75,7 +75,7 @@ async def test_nothing_found_is_unknown_risk_not_low(db, audit, rfc, settings_st
     out = await run(db, audit, rfc, settings_store, tmp_path, ["PERSONAS"])           # no package in TDEVC
     g = out.components[0]
     assert (g.packages, g.objects_total, g.risk) == (0, 0, "UNKNOWN") and "TDEVC" in g.risk_factors[0]
-    assert "dependencies and open transports are outside the available analysis" in out.note
+    assert "Dependencies between components are not checked" in out.note
     assert "CVERS_REF" not in [c[1].get("QUERY_TABLE") for c in fake_rfc.calls]
 
 
