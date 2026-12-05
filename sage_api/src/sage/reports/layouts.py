@@ -279,7 +279,6 @@ def addon(r: Report):
     high = [c["component"] for c in comps if c.get("risk") == "HIGH"]
     if not o.get("listed_only"):                       # a list checks no risk
         r.fact("High risk", _join(high) or "none", "bad" if high else "good")
-    r.bullets("Next step", [o["next_step"]] if o.get("next_step") else [], "warn", view=False)      # written for the model
     r.bullets("Note", [o["note"]] if o.get("note") else [])
     r.table("Components", ["Component", "Result", "Release", "Current patch", "Deinstall class", "Risk", "Packages", "Repository objects", "Custom objects", "AI category (judgment)", "Confidence", "AI reason", "Why"],
             [[c["component"], CATEGORY.get(c["category"], c["category"]).upper(), c.get("release", ""), c.get("current_patch", ""), c.get("deinstall_plugin", ""), c.get("risk", ""),
@@ -301,9 +300,21 @@ def addon(r: Report):
             custom.append([c["component"], f"... {total - len(sample)} more not listed ({len(sample)} of {total} shown)"])
     r.table("Custom objects", ["Component", "Object type and name"], custom, [16, 70],
             empty="Not read in a list of add-ons." if o.get("listed_only") else "No custom objects found in the packages.")
-    for c in comps:
-        if c.get("work_order"):
-            r.lines(f"Work order {c['component']}", c["work_order"], f"Basis work order for {c['component']}")
+    checks = o.get("impact_checks") or []
+    if checks:
+        r.table("Impact summary", ["Check", "Component", "Status", "Summary", "Total", "Truncated", "Reason"],
+                [[check["title"], name, impact["status"].replace("_", " "), impact.get("summary"), impact.get("total"),
+                  yes_no(impact.get("truncated")), impact.get("reason")]
+                 for check in checks for name, impact in check["components"].items()])
+    used_titles = {"Components", "Risk factors", "Objects by type", "Custom objects", "Impact summary"}
+    for check in checks:
+        title = check["title"]
+        if title in used_titles:
+            title = f"{title} ({check['name']})"
+        used_titles.add(title)
+        rows = [[name, *row] for name, impact in check["components"].items() for row in impact.get("rows", [])]
+        if rows:
+            r.table(title, ["Component", *check["headers"]], rows)
 
 
 def policy_record(r: Report):
@@ -321,7 +332,7 @@ LAYOUTS = {
     "sap_obsolete_tcodes": ("Obsolete transaction codes", obsolete),
     "sap_auth_requirements": ("Authorization requirements", auth_requirements),
     "sap_user_sod_check": ("Segregation of duties check of a user", sod_check),
-    "sap_addon_uninstall_guide": ("Add-on uninstall guide", addon),
+    "sap_addon_uninstall_guide": ("Add-on uninstall analysis", addon),
     "sap_user_role_review": ("User role change: review", lambda r: user_role(r, False)),
     "sap_user_role_change": ("User role change", lambda r: user_role(r, True)),
     "sap_role_auth_review": ("Role authorization change: review", lambda r: role_auth(r, False)),

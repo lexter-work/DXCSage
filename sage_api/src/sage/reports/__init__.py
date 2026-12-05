@@ -10,6 +10,22 @@ from sage.reports.layouts import LAYOUTS
 log = logging.getLogger("sage.reports")
 
 
+def report_output(workflow: str, output: str | None) -> str | None:
+    """Omit retired fields even when a report has to display the stored result directly."""
+    if workflow != "sap_addon_uninstall_guide" or not output or '"work_order"' not in output:
+        return output
+    try:
+        data = json.loads(output)
+    except ValueError:
+        return output
+    if isinstance(data, dict) and isinstance(data.get("components"), list):
+        for component in data["components"]:
+            if isinstance(component, dict):
+                component.pop("work_order", None)
+        return json.dumps(data, ensure_ascii=False)
+    return output
+
+
 def _laid_out(workflow: str, meta: dict, call_input: dict, output: str | None) -> Report | None:
     layout = LAYOUTS.get(workflow)
     if not (layout and output and meta.get("status") == "ok"):
@@ -23,6 +39,7 @@ def _laid_out(workflow: str, meta: dict, call_input: dict, output: str | None) -
 
 
 def build(workflow: str, meta: dict, call_input: dict, output: str | None) -> bytes:
+    output = report_output(workflow, output)
     try:
         rep = _laid_out(workflow, meta, call_input, output)
         if rep:

@@ -1,4 +1,4 @@
-from sage.analysis_agents import DEFAULT_AGENTS
+from sage.analysis_agents import DEFAULT_AGENTS, RISK_REVIEWER_PREVIOUS
 from sage.workflows.registry import discover
 from tests.conftest import login_admin
 
@@ -44,6 +44,17 @@ async def test_seeding_again_never_overrides_what_the_admin_chose(client, app):
     assert (await profiles.assignment("sap_sum_status"))["agent_id"] is None
     assert await profiles.assignment("sap_user_sod_check") == {"agent_id": reviewer["id"], "on_runs": False, "on_schedules": True}
     assert len(await profiles.items()) == len(DEFAULT_AGENTS)
+
+
+async def test_seeding_updates_the_old_risk_prompt_and_preserves_a_custom_one(app):
+    svc = app.state.services
+    await svc.db.execute("UPDATE agents SET instructions=? WHERE name='Risk Reviewer'", (RISK_REVIEWER_PREVIOUS,))
+    await svc.profiles.seed_defaults()
+    reviewer = next(a for a in await svc.profiles.items() if a["name"] == "Risk Reviewer")
+    assert "eligibility and impact only" in reviewer["instructions"]
+    await svc.profiles.save(reviewer["id"], {**reviewer, "instructions": "Our review criteria."}, "admin")
+    await svc.profiles.seed_defaults()
+    assert (await svc.profiles.get(reviewer["id"]))["instructions"] == "Our review criteria."
 
 
 async def test_a_new_workflow_gets_its_default_and_a_synced_model_list_is_respected(client, app):

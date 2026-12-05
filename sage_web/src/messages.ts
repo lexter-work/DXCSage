@@ -31,6 +31,22 @@ export type Item = { kind: 'user'; text: string; runId?: number } | { kind: 'ass
 
 const ms = (a?: string, b?: string) => (a && b ? Date.parse(b) - Date.parse(a) : undefined)
 
+function displayOutput(workflow: string, output?: string): string | undefined {
+  if (workflow !== 'sap_addon_uninstall_guide' || !output?.includes('"work_order"')) return output
+  const analysisAt = output.indexOf('\n\nAgent analysis by ')
+  const raw = analysisAt < 0 ? output : output.slice(0, analysisAt)
+  try {
+    const result = JSON.parse(raw)
+    if (!Array.isArray(result?.components)) return output
+    for (const component of result.components) {
+      if (component && typeof component === 'object') delete component.work_order
+    }
+    return JSON.stringify(result) + (analysisAt < 0 ? '' : output.slice(analysisAt))
+  } catch {
+    return output
+  }
+}
+
 /** One view row per workflow step. A polled step (a wait) counts its checks. */
 export function groupSteps(rows: CallDetail['steps']): StepView[] {
   const out: StepView[] = [], bySeq = new Map<number, StepView>()
@@ -89,14 +105,14 @@ export function buildItems(messages: Msg[], hideRunId: number | null = null, inf
           else if (detail?.run.status === 'failed') t.status = 'error'
           else if (detail?.run.status === 'cancelled') t.status = 'cancelled'
           t.isError = t.status === 'error'
-          t.output = call?.output ?? detail?.run.error ?? undefined
+          t.output = displayOutput(t.name, call?.output ?? detail?.run.error ?? undefined)
           if (t.status === 'ok') for (const step of t.steps) step.status = 'ok'
         }
         tools.set(b.id, t); items.push(t)
       } else if (b.type === 'tool_result' && !hideResult) {
         const t = tools.get(b.tool_use_id)
         if (t) {
-          t.output = b.content; t.isError = b.is_error; t.status = b.is_error ? 'error' : 'ok'
+          t.output = displayOutput(t.name, b.content); t.isError = b.is_error; t.status = b.is_error ? 'error' : 'ok'
           for (const s of t.steps) if (s.status !== 'error') s.status = b.is_error && s === t.steps[t.steps.length - 1] ? 'error' : 'ok'
         }
       }

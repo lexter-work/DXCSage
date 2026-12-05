@@ -282,14 +282,17 @@ class AuthCoverage(Requirement):
 
     async def check(self, env):
         need: dict[tuple[str, str, str], set[str]] = {}
+        required = set()
 
-        def add(obj, fld, val, by):
+        def add(obj, fld, val, by, *, blocking=True):
             if obj and "DUMMY" not in val.upper():
                 need.setdefault((obj, fld, val), set()).add(by)
+                if blocking:
+                    required.add((obj, fld, val))
 
         for r in self.static:
             for o, f, v in r.auth_rows(env.names):
-                add(o, f, v, r.key or r.kind)
+                add(o, f, v, r.key or r.kind, blocking=r.kind != "table_readable" or r.level != "warn")
         unresolved, scan_error = [], None
         for fm in self.fms:
             try:
@@ -301,8 +304,9 @@ class AuthCoverage(Requirement):
                 add(str(row.get("auth_object", "")), str(row.get("auth_field", "")), str(row.get("auth_values", "")), fm)
             unresolved += [f"{fm}: {u}" for u in unres]
 
-        tables = [t for (k, t) in env.done if k == "table_readable"]
-        tables_ok = bool(tables) and all(env.done[("table_readable", t)].status == "pass" for t in tables)
+        tables = {t for (k, t), result in env.done.items() if k == "table_readable" and result.status == "pass"}
+        mandatory = {r.key for r in self.static if r.kind == "table_readable" and r.level != "warn"}
+        tables_ok = bool(mandatory) and mandatory <= tables
         cache: dict[str, dict | None] = {}
 
         async def account(obj):
@@ -321,7 +325,7 @@ class AuthCoverage(Requirement):
         rows = []
         role_values = None
         for (o, f, v), by in sorted(need.items()):
-            if o == "S_TABU_NAM" and tables_ok:
+            if o == "S_TABU_NAM" and ((f == "TABLE" and v in tables) or (f == "ACTVT" and tables_ok)):
                 status, note = "granted", "proved by the table read test"
             else:
                 vals = await account(o)
@@ -352,5 +356,6 @@ class AuthCoverage(Requirement):
             msg += f". {len(unresolved)} call(s) were not followed by the scan"
             if not (n["missing"] or review):          # nothing to request, so say what is left to do
                 msg += ". Nothing to request, and this warning does not block enabling"
-        status = "fail" if n["missing"] else "warn" if (review or scan_error or unresolved) else "pass"
+        blocking_missing = any(r["status"] == "missing" and (r["object"], r["field"], r["value"]) in required for r in rows)
+        status = "fail" if blocking_missing else "warn" if (n["missing"] or review or scan_error or unresolved) else "pass"
         return CheckResult(status=status, message=msg, detail=rows)

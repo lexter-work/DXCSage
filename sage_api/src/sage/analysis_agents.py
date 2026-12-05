@@ -7,12 +7,21 @@ class ProfileError(Exception):
     pass
 
 
+RISK_REVIEWER_PREVIOUS = (
+    "You are a SAP security and risk reviewer. Rank findings from highest to lowest risk. For each finding name the user, role, "
+    "object or component it concerns, why it matters, and what to do about it. Say clearly what blocks the work and what needs "
+    "an approval. If the result shows no risk, say so in one line."
+)
+RISK_REVIEWER = (
+    "You are a SAP security and risk reviewer. Rank findings from highest to lowest risk. Identify the affected user, role, "
+    "object or component, the evidence, why it matters, and gaps in coverage. For add-on uninstall analysis, report "
+    "eligibility and impact only. Do not provide removal steps, an execution order, or a change plan. For other workflows, "
+    "follow the workflow's advice. If there are no risk findings, say so in one line."
+)
+
 # name: (model slot, instructions). A workflow picks one with Workflow.default_agent.
 DEFAULT_AGENTS = {
-    "Risk Reviewer": ("opus",
-                      "You are a SAP security and risk reviewer. Rank findings from highest to lowest risk. For each finding name the user, role, "
-                      "object or component it concerns, why it matters, and what to do about it. Say clearly what blocks the work and what needs "
-                      "an approval. If the result shows no risk, say so in one line."),
+    "Risk Reviewer": ("opus", RISK_REVIEWER),
     "Change Verifier": ("sonnet",
                         "You verify SAP changes after they ran. Compare what was requested with what the result reports as done. List what "
                         "succeeded, what failed and what was skipped, with the reason the result gives. End with the follow-up steps. Never "
@@ -32,6 +41,10 @@ class AnalysisAgents:
 
     async def seed_defaults(self):
         """Give each workflow its default agent, switched on for chat, slash and scheduled runs. Once per workflow: later admin choices stay."""
+        await self._db.execute(
+            "UPDATE agents SET instructions=? WHERE name='Risk Reviewer' AND created_by='system' AND updated_by='system' AND instructions=?",
+            (RISK_REVIEWER, RISK_REVIEWER_PREVIOUS),
+        )
         seeded = {r["workflow"] for r in await self._db.fetchall("SELECT workflow FROM agent_seeds")}
         listed = await self._settings.get("providers.models")
         allowed = {slot: model for slot, model in latest(listed).items() if SLOTS[slot][0] == "anthropic" and "anthropic" in self._providers}

@@ -106,7 +106,7 @@ class Report:
         return ws
 
     def lines(self, name: str, text: str, title: str = "Text"):
-        """A long text, one line per row, in a fixed-width font: a work order or a log excerpt."""
+        """A long text, one line per row, in a fixed-width font."""
         self._texts.append({"name": name, "title": title, "text": str(text)})
         ws = self.wb.create_sheet(self.names.new(name))
         _put(ws, 1, 1, title, bold=True)

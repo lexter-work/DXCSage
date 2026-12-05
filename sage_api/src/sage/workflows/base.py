@@ -59,6 +59,10 @@ class Workflow(ABC):
         return None
 
     @classmethod
+    def declared_requirements(cls) -> tuple[Requirement, ...]:
+        return (*[r for t in cls.tasks for r in t.requirements], *cls.extra_requirements)
+
+    @classmethod
     def requirements(cls) -> list[Requirement]:
         seen, out = set(), []
 
@@ -68,7 +72,7 @@ class Workflow(ABC):
                     seen.add((r.kind, r.key))
                     out.append(r)
 
-        unique((Reachable(), LoginOk(), *[r for t in cls.tasks for r in t.requirements], *cls.extra_requirements))
+        unique((Reachable(), LoginOk(), *cls.declared_requirements()))
         fms = tuple(r.key for r in out if r.kind == "fm_exists")
         # Listing every authorization up front needs ZFM_AUTH_REQ_LIST. Without it the check degrades to a warning.
         unique((FmExists(SCAN_FM, level="warn", source="ZFM_AUTH_REQ_LIST.txt",

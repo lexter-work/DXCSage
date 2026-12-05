@@ -7,7 +7,7 @@ const labels: Record<string, string> = {
   sap_user_role_review: 'User role review',
   sap_user_role_change: 'User role change',
   sap_user_sod_check: 'Segregation of duties check',
-  sap_addon_uninstall_guide: 'Add-on uninstall guide',
+  sap_addon_uninstall_guide: 'Add-on uninstall analysis',
   sap_record_policy_review: 'Record policy review',
   sap_auth_requirements: 'SAP authorization requirements',
 }

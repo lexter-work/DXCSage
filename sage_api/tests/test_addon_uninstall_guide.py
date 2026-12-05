@@ -42,7 +42,7 @@ async def run(db, audit, rfc, settings_store, tmp_path, comps):
     return await SapAddonUninstallGuide().run(ctx, AddonInput(system_name="TS3", components=comps))
 
 
-async def test_categories_objects_risk_and_work_order(db, audit, rfc, settings_store, fake_rfc, tmp_path):
+async def test_categories_objects_and_risk(db, audit, rfc, settings_store, fake_rfc, tmp_path):
     world(fake_rfc)
     out = await run(db, audit, rfc, settings_store, tmp_path, ["gbx01hr5", "PERSONAS", "SAP_BASIS", "HOME", "NOPE"])
     by = {c.component: c for c in out.components}
@@ -50,9 +50,9 @@ async def test_categories_objects_risk_and_work_order(db, audit, rfc, settings_s
                                                       "HOME": "not_installed", "NOPE": "not_installed"}
     g = by["GBX01HR5"]
     assert (g.current_patch, g.deinstall_plugin, g.objects_total, g.custom_objects, g.risk) == ("P1", "CL_GBX01HR5_DEINSTALL_PLUGIN", 13, 12, "MEDIUM")
-    assert g.objects_by_type == {"TABL": 12, "PROG": 1} and "/SAINT" in g.work_order and "GBX01HR5" in g.work_order
-    assert by["PERSONAS"].work_order and "not marked deinstall-allowed" in by["PERSONAS"].reason      # old patch row (STATUS N) ignored
-    assert by["SAP_BASIS"].work_order == "" and by["HOME"].work_order == ""
+    assert g.objects_by_type == {"TABL": 12, "PROG": 1}
+    assert "not marked deinstall-allowed" in by["PERSONAS"].reason      # old patch row (STATUS N) ignored
+    assert all("work_order" not in c.model_dump() for c in out.components)
 
 
 async def test_bad_input_refused(db, audit, rfc, settings_store, fake_rfc, tmp_path):
@@ -75,7 +75,7 @@ async def test_nothing_found_is_unknown_risk_not_low(db, audit, rfc, settings_st
     out = await run(db, audit, rfc, settings_store, tmp_path, ["PERSONAS"])           # no package in TDEVC
     g = out.components[0]
     assert (g.packages, g.objects_total, g.risk) == (0, 0, "UNKNOWN") and "TDEVC" in g.risk_factors[0]
-    assert "NOT checked by Sage" in g.work_order and "Dependencies are not checked" in out.note
+    assert "dependencies and open transports are outside the available analysis" in out.note
     assert "CVERS_REF" not in [c[1].get("QUERY_TABLE") for c in fake_rfc.calls]
 
 
@@ -98,7 +98,7 @@ async def test_a_classification_is_shown_and_only_raises_the_risk(db, audit, rfc
     out = await SapAddonUninstallGuide().run(ctx, AddonInput(system_name="TS3", components=["GBX01HR5"], classifications=cl))
     g = out.components[0]
     assert out.next_step == "" and g.risk == "HIGH" and g.classification.category == "sap_core" and any("AI judgment" in f for f in g.risk_factors)
-    assert "Classification (AI judgment, not a fact)" in g.work_order and "Looks like a base component." in g.work_order and g.category == "uninstallable"
+    assert g.classification.reason == "Looks like a base component." and g.category == "uninstallable"
 
 
 def test_category_changes_risk_but_never_lowers_it():
@@ -118,8 +118,8 @@ async def test_no_component_lists_the_installed_addons(db, audit, rfc, settings_
     assert [c.component for c in out.components if c.category == "uninstallable"] == ["ADD10", "GBX01HR5"]
     assert out.components[0].component == "ADD10"                      # the ones that can be uninstalled come first
     g = by["GBX01HR5"]
-    assert (g.current_patch, g.objects_total, g.custom_objects, g.risk, g.work_order) == ("P1", None, None, "", "")
-    assert "up to 10" in out.next_step and "CLASSIFICATION" not in out.next_step and "not checked" in out.note
+    assert (g.current_patch, g.objects_total, g.custom_objects, g.risk) == ("P1", None, None, "")
+    assert "up to 10" in out.next_step and "CLASSIFICATION" not in out.next_step and "SAINT eligibility only" in out.note
 
 
 async def test_list_mode_reads_once_and_splits_only_when_a_read_is_cut(db, audit, rfc, settings_store, fake_rfc, tmp_path):

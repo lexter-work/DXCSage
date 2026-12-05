@@ -27,6 +27,18 @@ describe('buildItems', () => {
     m[2] = msg(3, 1, 'user', [{ type: 'tool_result', tool_use_id: 'c1', content: 'boom', is_error: true }])
     expect((buildItems(m)[2] as any).status).toBe('error')
   })
+  it('opens a legacy add-on result and hides its work order', () => {
+    const name = 'sap_addon_uninstall_guide'
+    const saved = '{"components":[{"component":"NXI","work_order":"LEGACY ORDER","risk":"LOW"}]}'
+    const analysis = '\n\nAgent analysis by Reviewer (AI-generated):\nLow risk.'
+    const messages = [
+      msg(1, 1, 'assistant', [{ type: 'tool_use', id: 'c1', name, input: {} }]),
+      msg(2, 1, 'user', [{ type: 'tool_result', tool_use_id: 'c1', content: saved + analysis }]),
+    ]
+    expect(buildItems(messages)).toMatchObject([
+      { output: '{"components":[{"component":"NXI","risk":"LOW"}]}' + analysis },
+    ])
+  })
   it('hides the active run but keeps its user text (it is rebuilt from events)', () => {
     expect(buildItems(history, 1).map(i => i.kind)).toEqual(['user'])
   })

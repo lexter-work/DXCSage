@@ -5,6 +5,7 @@ import json
 from datetime import timedelta
 
 from sage.runtime.errors import AmbiguousStep, RunCancelled, WaitTimeout, WorkflowSuspended
+from sage.sap.rfc import RfcError
 from sage.util import iso, parse_iso, utcnow
 
 
@@ -37,7 +38,7 @@ class WorkflowContext:
         if self._emit:
             await self._emit("tool_step", {"workflow": self.workflow, "task": name, "seq": seq, "kind": kind, "status": status, "target": target})
 
-    async def _exec(self, task_cls, data, seq, kind, attempt=0):
+    async def _exec(self, task_cls, data, seq, kind, attempt=0, *, replay_rfc_error=False):
         row = await self._row(seq, kind, attempt)
         if row and row["status"] == "running" and not task_cls.idempotent:
             raise AmbiguousStep(f"Step '{task_cls.name}' was interrupted and changes SAP; check the system before retrying.")
@@ -52,7 +53,8 @@ class WorkflowContext:
         try:
             out = await task_cls().run(self.task_ctx, data)
         except Exception as e:
-            await self._db.execute("UPDATE tool_steps SET status='error', error=? WHERE id=?", (str(e), step_id))
+            failure = json.dumps([e.code, e.message]) if replay_rfc_error and isinstance(e, RfcError) else None
+            await self._db.execute("UPDATE tool_steps SET status='error', error=?, output=? WHERE id=?", (str(e), failure, step_id))
             await self._audit.write("tool.step", self.actor, self.run_id,
                                     {"workflow": self.workflow, "task": task_cls.name, "seq": seq, "status": "error", "error": str(e)})
             await self._event(task_cls.name, seq, kind, "error", target)
@@ -64,13 +66,16 @@ class WorkflowContext:
         await self._event(task_cls.name, seq, kind, "ok", target)
         return out
 
-    async def task(self, task_cls, data):
+    async def task(self, task_cls, data, *, replay_rfc_error=False):
+        """Replay RFC failures only for callers that use them to select subsequent steps."""
         self._seq += 1
         row = await self._row(self._seq, "task")
         if row and row["status"] == "ok":
             return task_cls.Output.model_validate_json(row["output"])
+        if replay_rfc_error and row and row["status"] == "error" and row["output"]:
+            raise RfcError(*json.loads(row["output"]))
         await self._guard()
-        return await self._exec(task_cls, data, self._seq, "task")
+        return await self._exec(task_cls, data, self._seq, "task", replay_rfc_error=replay_rfc_error)
 
     async def snapshot(self, name, fn):
         """Read live config once per run; replays see the same value."""

@@ -1,6 +1,6 @@
 import json
 
-from sage.chat_export import replaced_calls, work_orders
+from sage.chat_export import _call, replaced_calls
 
 
 def call(i, comps, classified=False, status="ok"):
@@ -13,8 +13,8 @@ def test_only_an_unclassified_call_that_was_run_again_with_a_classification_is_r
     assert replaced_calls(calls) == {1}
 
 
-def test_work_orders_keep_one_block_per_component_and_the_steps_once():
-    order = lambda c, level: f"Component: {c}\nImpact: {level}\n\n{'-' * 70}\nBASIS ACTIONS\nPlan the removal of {c} in TS3.\n"
-    text = "\n".join(work_orders({"NXI": order("NXI", "HIGH"), "UIDP": order("UIDP", "LOW")}))
-    assert text.count("Plan the removal of <component> in TS3.") == 1 and text.count("BASIS ACTIONS") == 1
-    assert "Component: NXI\nImpact: HIGH" in text and "Component: UIDP" in text
+def test_legacy_orders_are_omitted_from_raw_export_fallback():
+    c = call(1, ["NXI"], status="error")
+    c.update(run_id=1, analysis=None, output=json.dumps({"components": [{"component": "NXI", "work_order": "LEGACY ORDER"}]}))
+    text = "\n".join(_call({"name": c["workflow"]}, c, "TS3"))
+    assert "NXI" in text and "LEGACY ORDER" not in text and "work_order" not in text
